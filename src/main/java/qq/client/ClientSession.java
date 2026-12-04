@@ -372,7 +372,7 @@ public final class ClientSession {
         if (username == null) {
             username = "";
         }
-        listener.onAddFriendResult(username, msg.str("message"));
+        listener.onAddFriendResult(username, msg.str("message"), msg.bool("online"));
     }
 
     private void deliverFileResult(Msg msg) {

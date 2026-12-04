@@ -135,13 +135,13 @@ public final class ClientUi implements ClientListener, MenuActions {
     }
 
     @Override
-    public void onAddFriendResult(String username, String message) {
+    public void onAddFriendResult(String username, String message, boolean online) {
         Alerts.show(message);
         if (!"已成为好友".equals(message) || mainView == null) {
             return;
         }
         mainView.removeRequest(username);
-        mainView.addOrUpdateFriend(username, false, session.unreadCount(username));
+        mainView.addOrUpdateFriend(username, online, session.unreadCount(username));
     }
 
     @Override

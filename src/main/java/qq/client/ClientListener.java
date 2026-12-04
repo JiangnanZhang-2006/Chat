@@ -31,7 +31,7 @@ public interface ClientListener {
 
     void onChatFailed(String username, String id, String message);
 
-    void onAddFriendResult(String username, String message);
+    void onAddFriendResult(String username, String message, boolean online);
 
     void onAcceptResult(boolean ok, String username, boolean online, String message);
 
