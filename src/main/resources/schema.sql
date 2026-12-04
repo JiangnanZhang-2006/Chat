@@ -2,7 +2,9 @@ CREATE TABLE IF NOT EXISTS user (
     id INT AUTO_INCREMENT PRIMARY KEY,
     username VARCHAR(64) NOT NULL UNIQUE,
     password CHAR(40) NOT NULL,
-    avatar_color CHAR(7) NOT NULL DEFAULT '#3D5A80'
+    avatar_color CHAR(7) NOT NULL DEFAULT '#3D5A80',
+    avatar_mime VARCHAR(64) NULL,
+    avatar_bytes MEDIUMBLOB NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS friend (

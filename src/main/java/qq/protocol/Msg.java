@@ -39,25 +39,20 @@ public final class Msg {
         return this;
     }
 
-    public Msg putFriends(List<FriendView> friends) {
+    public Msg putFriends(List<PersonView> friends) {
         return putPeople("friends", friends);
     }
 
-    public Msg putPeople(String key, List<FriendView> people) {
+    public Msg putPeople(String key, List<PersonView> people) {
         ArrayNode array = node.putArray(key);
-        for (FriendView person : people) {
+        for (PersonView person : people) {
             ObjectNode item = array.addObject();
+            Avatar avatar = person.avatar();
             item.put("username", person.username());
             item.put("online", person.online());
             item.put("color", person.color());
-        }
-        return this;
-    }
-
-    public Msg putRequests(List<String> fromUsers) {
-        ArrayNode array = node.putArray("requests");
-        for (String fromUser : fromUsers) {
-            array.add(fromUser);
+            item.put("avatarMime", avatar.mime());
+            item.put("avatar", avatar.data());
         }
         return this;
     }
@@ -72,6 +67,9 @@ public final class Msg {
             item.put("preview", session.preview());
             item.put("time", session.time());
             item.put("unread", session.unread());
+            Avatar avatar = session.avatar();
+            item.put("avatarMime", avatar.mime());
+            item.put("avatar", avatar.data());
         }
         return this;
     }
@@ -128,12 +126,12 @@ public final class Msg {
         return value.asBoolean();
     }
 
-    public List<FriendView> friends() {
+    public List<PersonView> friends() {
         return people("friends");
     }
 
-    public List<FriendView> people(String key) {
-        List<FriendView> result = new ArrayList<>();
+    public List<PersonView> people(String key) {
+        List<PersonView> result = new ArrayList<>();
         JsonNode value = node.get(key);
         if (value == null || !value.isArray()) {
             return result;
@@ -142,21 +140,10 @@ public final class Msg {
             if (!item.isObject()) {
                 continue;
             }
-            result.add(new FriendView(text(item, "username"), flag(item, "online"), text(item, "color")));
-        }
-        return result;
-    }
-
-    public List<String> requests() {
-        List<String> result = new ArrayList<>();
-        JsonNode value = node.get("requests");
-        if (value == null || !value.isArray()) {
-            return result;
-        }
-        for (JsonNode item : value) {
-            if (item.isTextual()) {
-                result.add(item.asText());
-            }
+            String mime = text(item, "avatarMime");
+            String data = text(item, "avatar");
+            Avatar avatar = mime.isEmpty() && data.isEmpty() ? Avatar.NONE : new Avatar(mime, data);
+            result.add(new PersonView(text(item, "username"), flag(item, "online"), text(item, "color"), avatar));
         }
         return result;
     }
@@ -171,13 +158,17 @@ public final class Msg {
             if (!item.isObject()) {
                 continue;
             }
+            String mime = text(item, "avatarMime");
+            String data = text(item, "avatar");
+            Avatar avatar = mime.isEmpty() && data.isEmpty() ? Avatar.NONE : new Avatar(mime, data);
             result.add(new SessionView(
                     text(item, "username"),
                     text(item, "color"),
                     flag(item, "online"),
                     text(item, "preview"),
                     number(item, "time"),
-                    (int) number(item, "unread")));
+                    (int) number(item, "unread"),
+                    avatar));
         }
         return result;
     }

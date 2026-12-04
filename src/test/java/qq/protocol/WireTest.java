@@ -15,12 +15,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WireTest {
     @Test
     void jsonRoundTripKeepsFields() {
+        Avatar picture = new Avatar("image/png", "aGVsbG8=");
         Msg msg = Msg.of("chat")
                 .put("text", "你好")
                 .put("seq", 42L)
                 .put("ok", true)
-                .putFriends(List.of(new FriendView("甲", true, "#3D5A80"), new FriendView("乙", false, "#2F6F4E")))
-                .putRequests(List.of("丙", "丁"));
+                .putFriends(List.of(
+                        new PersonView("甲", true, "#3D5A80", picture),
+                        new PersonView("乙", false, "#2F6F4E", Avatar.NONE)))
+                .putPeople("requests", List.of(new PersonView("丙", false, "", Avatar.NONE)));
 
         Msg parsed = Msg.parse(msg.toJson());
 
@@ -28,11 +31,30 @@ class WireTest {
         assertEquals("你好", parsed.str("text"));
         assertEquals(42L, parsed.lng("seq"));
         assertTrue(parsed.bool("ok"));
-        assertEquals(List.of(new FriendView("甲", true, "#3D5A80"), new FriendView("乙", false, "#2F6F4E")), parsed.friends());
-        assertEquals(List.of("丙", "丁"), parsed.requests());
+        assertEquals(List.of(
+                new PersonView("甲", true, "#3D5A80", picture),
+                new PersonView("乙", false, "#2F6F4E", Avatar.NONE)), parsed.friends());
+        assertEquals(List.of(new PersonView("丙", false, "", Avatar.NONE)), parsed.people("requests"));
         assertEquals("", parsed.str("missing"));
         assertEquals(0L, parsed.lng("missing"));
         assertFalse(parsed.bool("missing"));
+        assertTrue(picture.present());
+        assertFalse(Avatar.NONE.present());
+        assertEquals("", Avatar.NONE.mime());
+        assertEquals("", Avatar.NONE.data());
+    }
+
+    @Test
+    void missingPersonFieldsAreEmpty() {
+        Msg parsed = Msg.parse("{\"friends\":[{\"username\":\"甲\"},{\"online\":true}]}");
+        List<PersonView> people = parsed.friends();
+        assertEquals(new PersonView("甲", false, "", Avatar.NONE), people.get(0));
+        assertEquals(new PersonView("", true, "", Avatar.NONE), people.get(1));
+        assertEquals("", people.get(0).avatar().mime());
+        assertEquals("", people.get(0).avatar().data());
+        assertFalse(people.get(0).avatar().present());
+        assertEquals("", new Avatar(null, null).mime());
+        assertEquals("", new Avatar(null, null).data());
     }
 
     @Test

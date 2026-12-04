@@ -1,10 +1,11 @@
 package qq.server;
 
+import qq.protocol.Avatar;
 import qq.protocol.AvatarColors;
 import qq.protocol.ChatRecord;
 import qq.protocol.ChatTexts;
-import qq.protocol.FriendView;
 import qq.protocol.Msg;
+import qq.protocol.PersonView;
 import qq.protocol.SessionView;
 import qq.protocol.Wire;
 import qq.server.db.Database;
@@ -14,11 +15,16 @@ import java.io.InputStream;
 import java.net.Socket;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
 
 final class Router {
+    private static final int MAX_AVATAR_BYTES = 512 * 1024;
+    private static final Set<String> AVATAR_TYPES = Set.of("image/png", "image/jpeg");
+
     private final Database database;
     private final OnlineTable online;
     private final FileHub files;
@@ -53,6 +59,9 @@ final class Router {
         switch (type) {
             case "register" -> register(session, msg);
             case "login" -> login(session, msg);
+            case "password" -> password(session, msg);
+            case "avatar_set" -> avatarSet(session, msg);
+            case "avatar_clear" -> avatarClear(session);
             case "refresh" -> refresh(session, msg);
             case "history" -> history(session, msg);
             case "read" -> read(session, msg);
@@ -144,6 +153,67 @@ final class Router {
         }
         broadcast(username, true);
         session.scheduleLoginPing();
+    }
+
+    private void password(Session session, Msg msg) throws SQLException, IOException {
+        Database.PasswordStatus status = database.changePassword(
+                session.username(), msg.str("oldPassword"), msg.str("newPassword"));
+        String message = switch (status) {
+            case EMPTY -> "新密码不能为空";
+            case WRONG -> "原密码错误";
+            case CHANGED -> "";
+        };
+        Wire.send(session.out(), Msg.of("password_result")
+                .put("ok", status == Database.PasswordStatus.CHANGED)
+                .put("message", message));
+    }
+
+    private void avatarSet(Session session, Msg msg) throws SQLException, IOException {
+        String mime = msg.str("avatarMime");
+        String data = msg.str("avatar");
+        if (!AVATAR_TYPES.contains(mime)) {
+            sendAvatarResult(session, false, "不支持的图片格式", Avatar.NONE);
+            return;
+        }
+        byte[] bytes;
+        try {
+            bytes = Base64.getDecoder().decode(data);
+        } catch (IllegalArgumentException ex) {
+            sendAvatarResult(session, false, "不支持的图片格式", Avatar.NONE);
+            return;
+        }
+        if (bytes.length > MAX_AVATAR_BYTES) {
+            sendAvatarResult(session, false, "图片不能超过 512KB", Avatar.NONE);
+            return;
+        }
+        database.setAvatar(session.username(), mime, bytes);
+        Avatar avatar = new Avatar(mime, Base64.getEncoder().encodeToString(bytes));
+        sendAvatarResult(session, true, "", avatar);
+        pushAvatar(session.username(), avatar);
+    }
+
+    private void avatarClear(Session session) throws SQLException, IOException {
+        database.clearAvatar(session.username());
+        sendAvatarResult(session, true, "", Avatar.NONE);
+        pushAvatar(session.username(), Avatar.NONE);
+    }
+
+    private static void sendAvatarResult(Session session, boolean ok, String message, Avatar avatar) throws IOException {
+        Wire.send(session.out(), Msg.of("avatar_result")
+                .put("ok", ok)
+                .put("message", message)
+                .put("avatarMime", avatar.mime())
+                .put("avatar", avatar.data()));
+    }
+
+    private void pushAvatar(String username, Avatar avatar) throws SQLException {
+        Msg notice = Msg.of("avatar")
+                .put("username", username)
+                .put("avatarMime", avatar.mime())
+                .put("avatar", avatar.data());
+        for (String peer : database.peers(username)) {
+            online.send(peer, notice);
+        }
     }
 
     private void refresh(Session session, Msg msg) throws SQLException, IOException {
@@ -344,15 +414,15 @@ final class Router {
     }
 
     private Msg snapshot(String type, String username) throws SQLException {
-        List<FriendView> friends = new ArrayList<>();
+        List<PersonView> friends = new ArrayList<>();
         for (String name : database.friendsOf(username)) {
             friends.add(person(name));
         }
-        List<FriendView> requests = new ArrayList<>();
+        List<PersonView> requests = new ArrayList<>();
         for (String name : database.requestsTo(username)) {
             requests.add(person(name));
         }
-        List<FriendView> outgoing = new ArrayList<>();
+        List<PersonView> outgoing = new ArrayList<>();
         for (String name : database.requestsFrom(username)) {
             outgoing.add(person(name));
         }
@@ -364,20 +434,28 @@ final class Router {
                     online.isOnline(seed.username()),
                     seed.preview(),
                     seed.time(),
-                    seed.unread()));
+                    seed.unread(),
+                    database.avatarOf(seed.username())));
         }
+        Avatar avatar = database.avatarOf(username);
         return Msg.of(type)
                 .put("ok", true)
                 .put("message", "")
                 .put("color", database.colorOf(username))
+                .put("avatarMime", avatar.mime())
+                .put("avatar", avatar.data())
                 .putFriends(friends)
                 .putPeople("requests", requests)
                 .putPeople("outgoing", outgoing)
                 .putSessions(sessions);
     }
 
-    private FriendView person(String username) throws SQLException {
-        return new FriendView(username, online.isOnline(username), database.colorOf(username));
+    private PersonView person(String username) throws SQLException {
+        return new PersonView(
+                username,
+                online.isOnline(username),
+                database.colorOf(username),
+                database.avatarOf(username));
     }
 
     private void sendHistory(Session session, String peer) throws SQLException, IOException {

@@ -1,5 +1,6 @@
 package qq.server.db;
 
+import qq.protocol.Avatar;
 import qq.protocol.AvatarColors;
 import qq.protocol.ChatRecord;
 import qq.protocol.ChatTexts;
@@ -16,6 +17,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -26,6 +28,12 @@ public final class Database {
         EMPTY,
         TAKEN,
         CREATED
+    }
+
+    public enum PasswordStatus {
+        EMPTY,
+        WRONG,
+        CHANGED
     }
 
     public record AddFriend(Status status, String other) {
@@ -152,6 +160,26 @@ public final class Database {
                 }
                 return rs.getString("username");
             }
+        }
+    }
+
+    public PasswordStatus changePassword(String username, String oldPassword, String newPassword) throws SQLException {
+        if (newPassword == null || newPassword.trim().isEmpty()) {
+            return PasswordStatus.EMPTY;
+        }
+        if (oldPassword == null) {
+            oldPassword = "";
+        }
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE user SET password = ? WHERE username = ? AND password = ?")) {
+            statement.setString(1, sha1(newPassword));
+            statement.setString(2, username);
+            statement.setString(3, sha1(oldPassword));
+            if (statement.executeUpdate() == 0) {
+                return PasswordStatus.WRONG;
+            }
+            return PasswordStatus.CHANGED;
         }
     }
 
@@ -287,6 +315,40 @@ public final class Database {
                 }
                 return AvatarColors.normalize(rs.getString("avatar_color"));
             }
+        }
+    }
+
+    public Avatar avatarOf(String username) throws SQLException {
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT avatar_mime, avatar_bytes FROM user WHERE username = ?")) {
+            statement.setString(1, username);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    return Avatar.NONE;
+                }
+                return readAvatar(rs);
+            }
+        }
+    }
+
+    public void setAvatar(String username, String mime, byte[] bytes) throws SQLException {
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE user SET avatar_mime = ?, avatar_bytes = ? WHERE username = ?")) {
+            statement.setString(1, mime);
+            statement.setBytes(2, bytes);
+            statement.setString(3, username);
+            statement.executeUpdate();
+        }
+    }
+
+    public void clearAvatar(String username) throws SQLException {
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE user SET avatar_mime = NULL, avatar_bytes = NULL WHERE username = ?")) {
+            statement.setString(1, username);
+            statement.executeUpdate();
         }
     }
 
@@ -449,13 +511,9 @@ public final class Database {
     }
 
     private void migrate(Connection connection) throws SQLException {
-        try (Statement statement = connection.createStatement()) {
-            statement.execute("ALTER TABLE user ADD COLUMN avatar_color CHAR(7) NULL");
-        } catch (SQLException ex) {
-            if (ex.getErrorCode() != 1060) {
-                throw ex;
-            }
-        }
+        addColumn(connection, "ALTER TABLE user ADD COLUMN avatar_color CHAR(7) NULL");
+        addColumn(connection, "ALTER TABLE user ADD COLUMN avatar_mime VARCHAR(64) NULL");
+        addColumn(connection, "ALTER TABLE user ADD COLUMN avatar_bytes MEDIUMBLOB NULL");
         List<String> blank = new ArrayList<>();
         try (Statement statement = connection.createStatement();
              ResultSet rs = statement.executeQuery(
@@ -521,6 +579,25 @@ public final class Database {
                 return readRecord(rs);
             }
         }
+    }
+
+    private static void addColumn(Connection connection, String sql) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        } catch (SQLException ex) {
+            if (ex.getErrorCode() != 1060) {
+                throw ex;
+            }
+        }
+    }
+
+    private static Avatar readAvatar(ResultSet rs) throws SQLException {
+        String mime = rs.getString("avatar_mime");
+        byte[] bytes = rs.getBytes("avatar_bytes");
+        if (mime == null || mime.isEmpty() || bytes == null || bytes.length == 0) {
+            return Avatar.NONE;
+        }
+        return new Avatar(mime, Base64.getEncoder().encodeToString(bytes));
     }
 
     private static ChatRecord readRecord(ResultSet rs) throws SQLException {
