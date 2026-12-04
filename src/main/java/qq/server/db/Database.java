@@ -1,5 +1,9 @@
 package qq.server.db;
 
+import qq.protocol.AvatarColors;
+import qq.protocol.ChatRecord;
+import qq.protocol.ChatTexts;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -12,7 +16,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Properties;
 
 public final class Database {
@@ -31,6 +37,9 @@ public final class Database {
             BECAME,
             SENT
         }
+    }
+
+    public record SessionSeed(String username, String color, String preview, long time, int unread) {
     }
 
     private final String url;
@@ -94,6 +103,7 @@ public final class Database {
                     statement.execute(sql);
                 }
             }
+            migrate(connection);
         }
     }
 
@@ -109,9 +119,10 @@ public final class Database {
                 return RegisterStatus.TAKEN;
             }
             try (PreparedStatement statement = connection.prepareStatement(
-                    "INSERT INTO user (username, password) VALUES (?, ?)")) {
+                    "INSERT INTO user (username, password, avatar_color) VALUES (?, ?, ?)")) {
                 statement.setString(1, username);
                 statement.setString(2, sha1(password));
+                statement.setString(3, AvatarColors.pick());
                 statement.executeUpdate();
             } catch (SQLException ex) {
                 if (isDuplicate(ex)) {
@@ -263,6 +274,286 @@ public final class Database {
                 throw ex;
             }
         }
+    }
+
+    public String colorOf(String username) throws SQLException {
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT avatar_color FROM user WHERE username = ?")) {
+            statement.setString(1, username);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    return AvatarColors.normalize(null);
+                }
+                return AvatarColors.normalize(rs.getString("avatar_color"));
+            }
+        }
+    }
+
+    public boolean isFriend(String username, String friend) throws SQLException {
+        try (Connection connection = connect()) {
+            return isFriend(connection, username, friend);
+        }
+    }
+
+    public Set<String> peers(String username) throws SQLException {
+        Set<String> names = new LinkedHashSet<>();
+        names.addAll(friendsOf(username));
+        names.addAll(requestsTo(username));
+        names.addAll(requestsFrom(username));
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT from_username, to_username FROM message WHERE from_username = ? OR to_username = ?")) {
+            statement.setString(1, username);
+            statement.setString(2, username);
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    String from = rs.getString("from_username");
+                    String to = rs.getString("to_username");
+                    if (!username.equals(from)) {
+                        names.add(from);
+                    }
+                    if (!username.equals(to)) {
+                        names.add(to);
+                    }
+                }
+            }
+        }
+        names.remove(username);
+        return names;
+    }
+
+    public List<String> requestsFrom(String username) throws SQLException {
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT to_username FROM friend_request WHERE from_username = ? ORDER BY to_username")) {
+            statement.setString(1, username);
+            try (ResultSet rs = statement.executeQuery()) {
+                List<String> names = new ArrayList<>();
+                while (rs.next()) {
+                    names.add(rs.getString("to_username"));
+                }
+                return names;
+            }
+        }
+    }
+
+    public List<SessionSeed> sessionSeeds(String username) throws SQLException {
+        List<SessionSeed> seeds = new ArrayList<>();
+        for (String peer : peers(username)) {
+            ChatRecord last = lastMessage(username, peer);
+            String preview = "";
+            long time = 0L;
+            if (last != null) {
+                preview = ChatTexts.preview(last.kind(), last.body(), last.filename());
+                time = last.time();
+            }
+            seeds.add(new SessionSeed(peer, colorOf(peer), preview, time, unreadCount(username, peer)));
+        }
+        return seeds;
+    }
+
+    public ChatRecord insert(ChatRecord record) throws SQLException {
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "INSERT INTO message (id, from_username, to_username, time_ms, kind, body, filename, file_length, file_status, read_flag) "
+                             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+            statement.setString(1, record.id());
+            statement.setString(2, record.from());
+            statement.setString(3, record.to());
+            statement.setLong(4, record.time());
+            statement.setString(5, record.kind());
+            statement.setString(6, record.body());
+            statement.setString(7, emptyToNull(record.filename()));
+            if (record.length() == 0 && !"file".equals(record.kind())) {
+                statement.setNull(8, java.sql.Types.BIGINT);
+            } else {
+                statement.setLong(8, record.length());
+            }
+            statement.setString(9, emptyToNull(record.fileStatus()));
+            statement.setInt(10, record.read() ? 1 : 0);
+            statement.executeUpdate();
+            return record;
+        } catch (SQLException ex) {
+            if (!isDuplicate(ex)) {
+                throw ex;
+            }
+            ChatRecord existing = findMessage(record.id());
+            if (existing == null) {
+                return record;
+            }
+            return existing;
+        }
+    }
+
+    public List<ChatRecord> history(String username, String peer) throws SQLException {
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT id, from_username, to_username, time_ms, kind, body, filename, file_length, file_status, read_flag "
+                             + "FROM message WHERE (from_username = ? AND to_username = ?) OR (from_username = ? AND to_username = ?) "
+                             + "ORDER BY time_ms ASC, id ASC")) {
+            statement.setString(1, username);
+            statement.setString(2, peer);
+            statement.setString(3, peer);
+            statement.setString(4, username);
+            try (ResultSet rs = statement.executeQuery()) {
+                List<ChatRecord> records = new ArrayList<>();
+                while (rs.next()) {
+                    records.add(readRecord(rs));
+                }
+                return records;
+            }
+        }
+    }
+
+    public List<String> markRead(String reader, String peer) throws SQLException {
+        List<String> ids = new ArrayList<>();
+        try (Connection connection = connect()) {
+            connection.setAutoCommit(false);
+            try {
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "SELECT id FROM message WHERE from_username = ? AND to_username = ? AND read_flag = 0")) {
+                    statement.setString(1, peer);
+                    statement.setString(2, reader);
+                    try (ResultSet rs = statement.executeQuery()) {
+                        while (rs.next()) {
+                            ids.add(rs.getString("id"));
+                        }
+                    }
+                }
+                if (!ids.isEmpty()) {
+                    try (PreparedStatement statement = connection.prepareStatement(
+                            "UPDATE message SET read_flag = 1 WHERE from_username = ? AND to_username = ? AND read_flag = 0")) {
+                        statement.setString(1, peer);
+                        statement.setString(2, reader);
+                        statement.executeUpdate();
+                    }
+                }
+                connection.commit();
+            } catch (SQLException ex) {
+                connection.rollback();
+                throw ex;
+            }
+        }
+        return ids;
+    }
+
+    public void updateFileStatus(String id, String status) throws SQLException {
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE message SET file_status = ? WHERE id = ?")) {
+            statement.setString(1, status);
+            statement.setString(2, id);
+            statement.executeUpdate();
+        }
+    }
+
+    private void migrate(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE user ADD COLUMN avatar_color CHAR(7) NULL");
+        } catch (SQLException ex) {
+            if (ex.getErrorCode() != 1060) {
+                throw ex;
+            }
+        }
+        List<String> blank = new ArrayList<>();
+        try (Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery(
+                     "SELECT username FROM user WHERE avatar_color IS NULL OR avatar_color = ''")) {
+            while (rs.next()) {
+                blank.add(rs.getString("username"));
+            }
+        }
+        try (PreparedStatement update = connection.prepareStatement(
+                "UPDATE user SET avatar_color = ? WHERE username = ?")) {
+            for (String name : blank) {
+                update.setString(1, AvatarColors.pick());
+                update.setString(2, name);
+                update.executeUpdate();
+            }
+        }
+    }
+
+    private ChatRecord lastMessage(String username, String peer) throws SQLException {
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT id, from_username, to_username, time_ms, kind, body, filename, file_length, file_status, read_flag "
+                             + "FROM message WHERE (from_username = ? AND to_username = ?) OR (from_username = ? AND to_username = ?) "
+                             + "ORDER BY time_ms DESC, id DESC LIMIT 1")) {
+            statement.setString(1, username);
+            statement.setString(2, peer);
+            statement.setString(3, peer);
+            statement.setString(4, username);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                return readRecord(rs);
+            }
+        }
+    }
+
+    private int unreadCount(String username, String peer) throws SQLException {
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT COUNT(*) FROM message WHERE from_username = ? AND to_username = ? AND read_flag = 0")) {
+            statement.setString(1, peer);
+            statement.setString(2, username);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    return 0;
+                }
+                return rs.getInt(1);
+            }
+        }
+    }
+
+    private ChatRecord findMessage(String id) throws SQLException {
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT id, from_username, to_username, time_ms, kind, body, filename, file_length, file_status, read_flag "
+                             + "FROM message WHERE id = ?")) {
+            statement.setString(1, id);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                return readRecord(rs);
+            }
+        }
+    }
+
+    private static ChatRecord readRecord(ResultSet rs) throws SQLException {
+        String filename = rs.getString("filename");
+        if (filename == null) {
+            filename = "";
+        }
+        String status = rs.getString("file_status");
+        if (status == null) {
+            status = "";
+        }
+        long length = rs.getLong("file_length");
+        if (rs.wasNull()) {
+            length = 0L;
+        }
+        return new ChatRecord(
+                rs.getString("id"),
+                rs.getString("from_username"),
+                rs.getString("to_username"),
+                rs.getLong("time_ms"),
+                rs.getString("kind"),
+                rs.getString("body"),
+                filename,
+                length,
+                status,
+                rs.getInt("read_flag") != 0);
+    }
+
+    private static String emptyToNull(String value) {
+        if (value == null || value.isEmpty()) {
+            return null;
+        }
+        return value;
     }
 
     private Connection connect() throws SQLException {

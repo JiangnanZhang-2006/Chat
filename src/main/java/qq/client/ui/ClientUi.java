@@ -5,7 +5,9 @@ import javafx.stage.Window;
 import javafx.stage.WindowEvent;
 import qq.client.ClientListener;
 import qq.client.ClientSession;
+import qq.protocol.ChatRecord;
 import qq.protocol.FriendView;
+import qq.protocol.SessionView;
 
 import java.io.File;
 import java.util.HashMap;
@@ -13,10 +15,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-public final class ClientUi implements ClientListener, MenuActions {
+public final class ClientUi implements ClientListener, ShellActions {
     private final Stage homeStage;
     private final ClientSession session;
-    private final Map<String, ChatView> chats = new HashMap<>();
     private final Map<String, SaveDirectoryPrompt> savePrompts = new HashMap<>();
     private HomeView homeView;
     private RegisterView registerView;
@@ -44,7 +45,7 @@ public final class ClientUi implements ClientListener, MenuActions {
 
     @Override
     public boolean isChatOpen(String username) {
-        return chats.containsKey(username);
+        return mainView != null && username != null && username.equals(mainView.selected());
     }
 
     @Override
@@ -57,43 +58,67 @@ public final class ClientUi implements ClientListener, MenuActions {
     }
 
     @Override
-    public void onLoginOk(List<FriendView> friends, List<String> requests, Map<String, Integer> unread) {
-        ensureMain();
-        mainView.showData(friends, requests, unread);
-        mainReady = true;
-        mainStage.show();
-        mainStage.toFront();
-        navigating = true;
-        closeStage(loginStage);
-        closeStage(registerStage);
-        closeStage(homeStage);
-        navigating = false;
-    }
-
-    @Override
     public void onFailed(String message) {
         Alerts.show(message);
     }
 
     @Override
-    public void onFriendRequest(String from) {
+    public void onSnapshot(boolean login, String selfName, String color, List<FriendView> friends,
+                           List<FriendView> requests, List<FriendView> outgoing, List<SessionView> sessions) {
+        if (login) {
+            ensureMain(selfName, color);
+            mainView.apply(color, friends, requests, outgoing, sessions);
+            mainReady = true;
+            mainStage.show();
+            mainStage.toFront();
+            navigating = true;
+            closeStage(loginStage);
+            closeStage(registerStage);
+            closeStage(homeStage);
+            navigating = false;
+            return;
+        }
         if (mainView != null) {
-            mainView.addRequest(from);
+            mainView.apply(color, friends, requests, outgoing, sessions);
         }
     }
 
     @Override
-    public void onFriendAccepted(String username, boolean online, String message) {
-        if (mainView != null) {
-            mainView.removeRequest(username);
-            mainView.addOrUpdateFriend(username, online, session.unreadCount(username));
+    public void onHistory(String username, List<ChatRecord> messages) {
+        if (mainView == null || !username.equals(mainView.selected())) {
+            return;
         }
-        Alerts.show(message);
+        mainView.showHistory(username, messages);
+        session.read(username);
     }
 
     @Override
-    public void onFriendRejected(String username, String message) {
-        Alerts.show(message);
+    public void onChatAck(String id, long time) {
+        if (mainView != null) {
+            mainView.ack(id, time);
+        }
+    }
+
+    @Override
+    public void onChatFail(String id) {
+        if (mainView != null) {
+            mainView.fail(id);
+        }
+    }
+
+    @Override
+    public void onIncomingText(String id, String from, String text, long time) {
+        if (mainView == null) {
+            return;
+        }
+        mainView.incoming(new ChatRecord(id, from, session.selfName(), time, "text", text, "", 0L, "", false));
+    }
+
+    @Override
+    public void onRead(List<String> ids) {
+        if (mainView != null) {
+            mainView.markRead(ids);
+        }
     }
 
     @Override
@@ -104,48 +129,40 @@ public final class ClientUi implements ClientListener, MenuActions {
     }
 
     @Override
-    public void onRefresh(List<FriendView> friends, List<String> requests, Map<String, Integer> unread) {
-        if (mainView != null) {
-            mainView.showData(friends, requests, unread);
-        }
-    }
-
-    @Override
-    public void onChatLine(String username, String line) {
-        ChatView chat = chats.get(username);
-        if (chat != null) {
-            chat.appendLine(line);
-        }
-    }
-
-    @Override
-    public void onUnread(String username, int count) {
-        if (mainView != null) {
-            mainView.setUnread(username, count);
-        }
-    }
-
-    @Override
-    public void onChatFailed(String username, String id, String message) {
-        ChatView chat = chats.get(username);
-        if (chat != null) {
-            chat.markUndelivered(id);
-        }
-        Alerts.show(message);
-    }
-
-    @Override
-    public void onAddFriendResult(String username, String message, boolean online) {
-        Alerts.show(message);
-        if (!"已成为好友".equals(message) || mainView == null) {
+    public void onFriendRequest(String from, String color, boolean online, ChatRecord card) {
+        if (mainView == null) {
             return;
         }
-        mainView.removeRequest(username);
-        mainView.addOrUpdateFriend(username, online, session.unreadCount(username));
+        mainView.noteIncoming(from, color, online);
+        if (card != null) {
+            mainView.incoming(card);
+        }
     }
 
     @Override
-    public void onAcceptResult(boolean ok, String username, boolean online, String message) {
+    public void onFriendAccepted(String username, String color, boolean online, ChatRecord card) {
+        if (mainView == null) {
+            return;
+        }
+        mainView.noteRelation(username, color, online, true, false);
+        if (card != null) {
+            mainView.incoming(card);
+        }
+    }
+
+    @Override
+    public void onFriendRejected(String username, String color, ChatRecord card) {
+        if (mainView == null) {
+            return;
+        }
+        mainView.clearIncoming(username);
+        if (card != null) {
+            mainView.incoming(card);
+        }
+    }
+
+    @Override
+    public void onAddFriend(boolean ok, String username, String color, boolean online, boolean friend, String message) {
         if (!ok) {
             Alerts.show(message);
             return;
@@ -153,26 +170,54 @@ public final class ClientUi implements ClientListener, MenuActions {
         if (mainView == null) {
             return;
         }
-        mainView.removeRequest(username);
-        mainView.addOrUpdateFriend(username, online, session.unreadCount(username));
+        mainView.noteRelation(username, color, online, friend, !friend);
+        mainView.openPerson(username);
     }
 
     @Override
-    public void onRejectResult(boolean ok, String username, String message) {
+    public void onAccept(boolean ok, String username, String color, boolean online, String message, ChatRecord card) {
         if (!ok) {
             Alerts.show(message);
             return;
         }
-        if (mainView != null) {
-            mainView.removeRequest(username);
+        if (mainView == null) {
+            return;
+        }
+        mainView.noteRelation(username, color, online, true, false);
+        if (card != null) {
+            mainView.appendLocal(card);
         }
     }
 
     @Override
-    public void onFileIncoming(String from, String filename, long length, AtomicBoolean valid) {
-        if (valid == null || !valid.get()) {
+    public void onReject(boolean ok, String username, String color, String message, ChatRecord card) {
+        if (!ok) {
+            Alerts.show(message);
             return;
         }
+        if (mainView == null) {
+            return;
+        }
+        mainView.clearIncoming(username);
+        if (card != null) {
+            mainView.appendLocal(card);
+        }
+    }
+
+    @Override
+    public void onFileStatus(String id, String status, long time) {
+        if (mainView != null) {
+            mainView.fileStatus(id, status, time);
+        }
+    }
+
+    @Override
+    public void onFileIncoming(String id, String from, String filename, long length, long time, AtomicBoolean valid) {
+        if (valid == null || !valid.get() || mainView == null) {
+            return;
+        }
+        long stamp = time > 0 ? time : System.currentTimeMillis();
+        mainView.incoming(new ChatRecord(id, from, session.selfName(), stamp, "file", filename, filename, length, "waiting", false));
         SaveDirectoryPrompt previous = savePrompts.remove(from);
         if (previous != null) {
             previous.close();
@@ -203,23 +248,22 @@ public final class ClientUi implements ClientListener, MenuActions {
     }
 
     @Override
-    public void onFileResult(String message, List<String> stoppedPeers) {
-        if (stoppedPeers != null) {
-            for (String peer : stoppedPeers) {
-                ChatView chat = chats.get(peer);
-                if (chat != null) {
-                    chat.setWaiting(false);
-                }
+    public void onFileResult(String id, String message) {
+        if ("未送达".equals(message)) {
+            if (mainView != null) {
+                mainView.fail(id);
             }
+            return;
         }
-        Alerts.show(message);
+        if ("对方不在线".equals(message) || "对方未接收".equals(message) || "传输失败".equals(message)) {
+            Alerts.show(message);
+        }
     }
 
     @Override
     public void onOutgoingReady(String peer) {
-        ChatView chat = chats.get(peer);
-        if (chat != null) {
-            chat.setWaiting(false);
+        if (mainView != null) {
+            mainView.clearWaiting(peer);
         }
     }
 
@@ -232,46 +276,20 @@ public final class ClientUi implements ClientListener, MenuActions {
     }
 
     @Override
-    public void onOpenFriend(FriendRow row) {
-        if (row == null) {
+    public void refresh() {
+        if (mainView == null) {
             return;
         }
-        if (!row.isOnline()) {
-            Alerts.show("该用户不在线，不能聊天");
-            return;
-        }
-        String name = row.username();
-        ChatView existing = chats.get(name);
-        if (existing != null) {
-            existing.focus();
-            return;
-        }
-        ChatView chat = new ChatView(session, name);
-        chats.put(name, chat);
-        chat.whenClosed(() -> chats.remove(name, chat));
-        chat.appendLines(session.drainUnread(name));
-        row.setUnread(0);
-        chat.show();
+        session.refresh(mainView.selected());
     }
 
     @Override
-    public void onAccept(String username) {
-        if (username == null || username.isBlank()) {
-            return;
-        }
-        session.accept(username);
+    public void exit() {
+        exitApp();
     }
 
     @Override
-    public void onReject(String username) {
-        if (username == null || username.isBlank()) {
-            return;
-        }
-        session.reject(username);
-    }
-
-    @Override
-    public void onAddFriend(String username) {
+    public void addFriend(String username) {
         if (username == null || username.isBlank()) {
             Alerts.show("用户名不能为空");
             return;
@@ -280,13 +298,40 @@ public final class ClientUi implements ClientListener, MenuActions {
     }
 
     @Override
-    public void onRefresh() {
-        session.refresh();
+    public void open(String username) {
+        session.history(username);
     }
 
     @Override
-    public void onExit() {
-        exitApp();
+    public void sendText(String to, String text, String id) {
+        session.sendChat(to, text, id);
+    }
+
+    @Override
+    public void sendFile(String to, File file, String id) {
+        if (!session.offerFile(to, file, id) && mainView != null) {
+            mainView.fail(id);
+        }
+    }
+
+    @Override
+    public void cancelFile(String to) {
+        session.cancelOffer(to);
+    }
+
+    @Override
+    public void accept(String username) {
+        session.accept(username);
+    }
+
+    @Override
+    public void reject(String username) {
+        session.reject(username);
+    }
+
+    @Override
+    public void markRead(String username) {
+        session.read(username);
     }
 
     private void showRegister() {
@@ -360,14 +405,14 @@ public final class ClientUi implements ClientListener, MenuActions {
         homeStage.toFront();
     }
 
-    private void ensureMain() {
+    private void ensureMain(String selfName, String color) {
         if (mainStage != null) {
             return;
         }
-        mainView = new MainView(this);
+        mainView = new MainView(this, selfName, color);
         mainStage = new Stage();
-        mainStage.setTitle("主菜单");
-        mainStage.setScene(Styles.scene(mainView.root(), 720, 560));
+        mainStage.setTitle(selfName);
+        mainStage.setScene(Styles.scene(mainView.root(), 1080, 720));
         mainStage.setOnCloseRequest(event -> {
             if (leaving) {
                 return;
@@ -391,10 +436,6 @@ public final class ClientUi implements ClientListener, MenuActions {
         }
         leaving = true;
         session.close();
-        for (ChatView chat : List.copyOf(chats.values())) {
-            chat.closeWindow();
-        }
-        chats.clear();
         for (SaveDirectoryPrompt prompt : List.copyOf(savePrompts.values())) {
             prompt.close();
         }

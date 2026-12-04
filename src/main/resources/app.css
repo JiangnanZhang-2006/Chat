@@ -2,3 +2,169 @@
     -fx-background-color: #2f6fed;
     -fx-text-fill: #ffffff;
 }
+
+.main-root {
+    -fx-background-color: #000000;
+    -fx-font-family: "Instrument Sans", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+    -fx-font-size: 14px;
+}
+
+.main-root .label {
+    -fx-text-fill: #C8C8C8;
+    -fx-font-size: 14px;
+}
+
+.main-root .button {
+    -fx-background-color: #1B1B1B;
+    -fx-text-fill: #F2F2F2;
+    -fx-background-radius: 6;
+    -fx-cursor: hand;
+}
+
+.main-root .button:hover {
+    -fx-background-color: #2E2E2E;
+}
+
+.main-root .button.primary {
+    -fx-background-color: #2f6fed;
+    -fx-text-fill: #ffffff;
+}
+
+.main-root .rail-button {
+    -fx-background-color: transparent;
+    -fx-text-fill: #8F8F8F;
+    -fx-font-size: 12px;
+    -fx-padding: 8 4 8 4;
+}
+
+.main-root .rail-button.selected {
+    -fx-text-fill: #B59CFF;
+}
+
+.main-root .session-row {
+    -fx-background-color: transparent;
+    -fx-background-radius: 6;
+    -fx-padding: 8 10 8 10;
+}
+
+.main-root .session-row:hover {
+    -fx-background-color: #141414;
+}
+
+.main-root .session-row.selected,
+.main-root .session-row.selected:hover {
+    -fx-background-color: rgba(181, 156, 255, 0.14);
+}
+
+.main-root .text-field,
+.main-root .text-area {
+    -fx-background-color: #141414;
+    -fx-text-fill: #F2F2F2;
+    -fx-prompt-text-fill: #8F8F8F;
+    -fx-background-radius: 6;
+    -fx-border-color: #2E2E2E;
+    -fx-border-radius: 6;
+    -fx-font-size: 14px;
+}
+
+.main-root .text-area .content {
+    -fx-background-color: #141414;
+}
+
+.column,
+.rail {
+    -fx-background-color: #000000;
+}
+
+.rail {
+    -fx-pref-width: 76;
+}
+
+.column-rule {
+    -fx-background-color: #1F1F1F;
+    -fx-pref-width: 1;
+    -fx-min-width: 1;
+}
+
+.thread-header {
+    -fx-border-color: transparent transparent #1F1F1F transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.thread-title {
+    -fx-text-fill: #F2F2F2;
+    -fx-font-size: 15px;
+}
+
+.thread-status,
+.row-preview,
+.section,
+.empty-hint,
+.file-sub {
+    -fx-text-fill: #8F8F8F;
+    -fx-font-size: 13px;
+}
+
+.row-name {
+    -fx-text-fill: #F2F2F2;
+    -fx-font-size: 14px;
+}
+
+.row-time,
+.peer-name,
+.meta {
+    -fx-text-fill: #8F8F8F;
+    -fx-font-size: 12px;
+}
+
+.section {
+    -fx-font-size: 12px;
+    -fx-padding: 8 4 0 4;
+}
+
+.undelivered {
+    -fx-text-fill: #FF6F61;
+    -fx-font-size: 12px;
+}
+
+.count-badge {
+    -fx-background-color: #FF6F61;
+    -fx-text-fill: white;
+    -fx-font-size: 10px;
+    -fx-background-radius: 8;
+    -fx-padding: 0 4 0 4;
+}
+
+.bubble-other,
+.bubble-mine {
+    -fx-background-radius: 12;
+    -fx-padding: 8 12 8 12;
+}
+
+.bubble-other {
+    -fx-background-color: #141414;
+}
+
+.bubble-mine {
+    -fx-background-color: #1B1B1B;
+}
+
+.bubble-mine .label,
+.file-name,
+.file-ext {
+    -fx-text-fill: #F2F2F2;
+}
+
+.file-ext {
+    -fx-font-size: 15px;
+}
+
+.file-art {
+    -fx-background-color: #2E2E2E;
+    -fx-background-radius: 8;
+}
+
+.thread-scroll,
+.thread-scroll > .viewport {
+    -fx-background-color: transparent;
+}

@@ -28,6 +28,7 @@ public final class ServerMain {
         OnlineTable online = new OnlineTable();
         FileHub files = new FileHub(online);
         Router router = new Router(database, online, files, scheduler);
+        files.setLog(router::onFileStatus);
         try (ServerSocket serverSocket = new ServerSocket(Wire.PORT)) {
             while (true) {
                 Socket socket = serverSocket.accept();

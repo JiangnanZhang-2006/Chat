@@ -11,11 +11,6 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Deque;
-import java.util.List;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -23,12 +18,9 @@ import java.util.concurrent.RejectedExecutionException;
 
 public final class ClientSession {
     private final ClientListener listener;
-    private final UnreadMailbox mailbox = new UnreadMailbox();
     private final SaveGate saves = new SaveGate();
     private final ConcurrentHashMap<String, File> outgoing = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, SaveTarget> incoming = new ConcurrentHashMap<>();
-    private final Set<String> waitingPeers = ConcurrentHashMap.newKeySet();
-    private final Deque<String> pendingAdds = new ArrayDeque<>();
     private final Object connectLock = new Object();
     private final ExecutorService io = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "qq-send");
@@ -50,14 +42,6 @@ public final class ClientSession {
         return self;
     }
 
-    public int unreadCount(String username) {
-        return mailbox.count(username);
-    }
-
-    public List<String> drainUnread(String username) {
-        return mailbox.drain(username);
-    }
-
     public void register(String nextHost, String username, String password) {
         worker(() -> {
             ensureConnected(nextHost);
@@ -73,24 +57,26 @@ public final class ClientSession {
         });
     }
 
-    public void refresh() {
-        worker(() -> send(Msg.of("refresh")));
+    public void refresh(String peer) {
+        worker(() -> {
+            Msg msg = Msg.of("refresh");
+            if (peer != null && !peer.isEmpty()) {
+                msg.put("username", peer);
+            }
+            send(msg);
+        });
+    }
+
+    public void history(String username) {
+        worker(() -> send(Msg.of("history").put("username", username)));
+    }
+
+    public void read(String username) {
+        worker(() -> send(Msg.of("read").put("username", username)));
     }
 
     public void addFriend(String username) {
-        synchronized (pendingAdds) {
-            pendingAdds.addLast(username);
-        }
-        worker(() -> {
-            try {
-                send(Msg.of("add_friend").put("username", username));
-            } catch (IOException ex) {
-                synchronized (pendingAdds) {
-                    pendingAdds.removeFirstOccurrence(username);
-                }
-                throw ex;
-            }
-        });
+        worker(() -> send(Msg.of("add_friend").put("username", username)));
     }
 
     public void accept(String username) {
@@ -105,28 +91,24 @@ public final class ClientSession {
         worker(() -> send(Msg.of("chat").put("to", to).put("text", text).put("id", id)));
     }
 
-    public boolean offerFile(String to, File file) {
+    public boolean offerFile(String to, File file, String id) {
         String filename = FileNames.leaf(file.getName());
         if (filename.isEmpty()) {
             Platform.runLater(() -> listener.onFailed("文件名为空"));
             return false;
         }
         outgoing.put(to, file);
-        waitingPeers.add(to);
         worker(() -> {
             try {
                 send(Msg.of("file_offer")
                         .put("to", to)
                         .put("filename", filename)
-                        .put("length", file.length()));
+                        .put("length", file.length())
+                        .put("id", id));
             } catch (IOException ex) {
                 outgoing.remove(to, file);
-                waitingPeers.remove(to);
                 if (!closed) {
-                    Platform.runLater(() -> {
-                        listener.onOutgoingReady(to);
-                        listener.onFailed("连接失败");
-                    });
+                    Platform.runLater(() -> listener.onFileResult(id, "未送达"));
                 }
             }
         });
@@ -134,7 +116,6 @@ public final class ClientSession {
     }
 
     public void cancelOffer(String to) {
-        waitingPeers.remove(to);
         outgoing.remove(to);
         worker(() -> send(Msg.of("file_cancel").put("to", to)));
     }
@@ -258,10 +239,9 @@ public final class ClientSession {
         }
         if ("file_incoming".equals(type)) {
             String from = msg.str("from");
-            String filename = msg.str("filename");
-            long length = msg.lng("length");
             var valid = saves.open(from);
-            Platform.runLater(() -> listener.onFileIncoming(from, filename, length, valid));
+            Platform.runLater(() -> listener.onFileIncoming(
+                    msg.str("id"), from, msg.str("filename"), msg.lng("length"), msg.lng("time"), valid));
             return;
         }
         if ("file_cancel".equals(type)) {
@@ -282,7 +262,6 @@ public final class ClientSession {
         String targetHost = this.host;
         String username = this.self;
         if ("sender".equals(role)) {
-            waitingPeers.remove(peer);
             File file = outgoing.remove(peer);
             Platform.runLater(() -> listener.onOutgoingReady(peer));
             if (file == null || username.isEmpty() || targetHost.isEmpty()) {
@@ -314,20 +293,26 @@ public final class ClientSession {
         switch (msg.type()) {
             case "register_result" -> deliverRegister(msg);
             case "login_result" -> deliverLogin(msg);
-            case "friend_request" -> listener.onFriendRequest(msg.str("from"));
-            case "friend_accepted" -> listener.onFriendAccepted(
-                    msg.str("username"), msg.bool("online"), msg.str("message"));
-            case "friend_rejected" -> listener.onFriendRejected(msg.str("username"), msg.str("message"));
+            case "refresh_result" -> deliverSnapshot(false, msg);
+            case "history_result" -> listener.onHistory(msg.str("username"), msg.messages());
+            case "chat_ack" -> listener.onChatAck(msg.str("id"), msg.lng("time"));
+            case "chat" -> listener.onIncomingText(msg.str("id"), msg.str("from"), msg.str("text"), msg.lng("time"));
+            case "chat_fail" -> listener.onChatFail(msg.str("id"));
+            case "read_receipt" -> listener.onRead(msg.ids());
             case "presence" -> listener.onPresence(msg.str("username"), msg.bool("online"));
-            case "refresh_result" -> listener.onRefresh(msg.friends(), msg.requests(), mailbox.counts());
-            case "chat" -> deliverChat(msg);
-            case "chat_fail" -> listener.onChatFailed(msg.str("to"), msg.str("id"), msg.str("message"));
-            case "file_result" -> deliverFileResult(msg);
-            case "add_friend_result" -> deliverAddFriend(msg);
-            case "accept_result" -> listener.onAcceptResult(
-                    msg.bool("ok"), msg.str("username"), msg.bool("online"), msg.str("message"));
-            case "reject_result" -> listener.onRejectResult(
-                    msg.bool("ok"), msg.str("username"), msg.str("message"));
+            case "friend_request" -> listener.onFriendRequest(
+                    msg.str("from"), msg.str("color"), msg.bool("online"), msg.card());
+            case "friend_accepted" -> listener.onFriendAccepted(
+                    msg.str("username"), msg.str("color"), msg.bool("online"), msg.card());
+            case "friend_rejected" -> listener.onFriendRejected(msg.str("username"), msg.str("color"), msg.card());
+            case "add_friend_result" -> listener.onAddFriend(
+                    msg.bool("ok"), msg.str("username"), msg.str("color"), msg.bool("online"), msg.bool("friend"), msg.str("message"));
+            case "accept_result" -> listener.onAccept(
+                    msg.bool("ok"), msg.str("username"), msg.str("color"), msg.bool("online"), msg.str("message"), msg.card());
+            case "reject_result" -> listener.onReject(
+                    msg.bool("ok"), msg.str("username"), msg.str("color"), msg.str("message"), msg.card());
+            case "file_status" -> listener.onFileStatus(msg.str("id"), msg.str("status"), msg.lng("time"));
+            case "file_result" -> listener.onFileResult(msg.str("id"), msg.str("message"));
             default -> {
                 return;
             }
@@ -343,51 +328,20 @@ public final class ClientSession {
     }
 
     private void deliverLogin(Msg msg) {
-        if (msg.bool("ok")) {
-            listener.onLoginOk(msg.friends(), msg.requests(), mailbox.counts());
+        if (!msg.bool("ok")) {
+            listener.onFailed(textOr(msg.str("message"), "用户名或密码错误"));
             return;
         }
-        listener.onFailed(textOr(msg.str("message"), "用户名或密码错误"));
+        String name = msg.str("username");
+        if (!name.isEmpty()) {
+            self = name;
+        }
+        deliverSnapshot(true, msg);
     }
 
-    private void deliverChat(Msg msg) {
-        String from = msg.str("from");
-        if (from.isEmpty()) {
-            return;
-        }
-        String line = MessageText.format(msg.lng("time"), from, msg.str("text"));
-        if (listener.isChatOpen(from)) {
-            listener.onChatLine(from, line);
-            return;
-        }
-        int count = mailbox.add(from, line);
-        listener.onUnread(from, count);
-    }
-
-    private void deliverAddFriend(Msg msg) {
-        String username;
-        synchronized (pendingAdds) {
-            username = pendingAdds.pollFirst();
-        }
-        if (username == null) {
-            username = "";
-        }
-        listener.onAddFriendResult(username, msg.str("message"), msg.bool("online"));
-    }
-
-    private void deliverFileResult(Msg msg) {
-        String message = msg.str("message");
-        List<String> stopped;
-        if ("传输失败".equals(message)) {
-            stopped = List.of();
-        } else {
-            stopped = new ArrayList<>(waitingPeers);
-            for (String peer : stopped) {
-                waitingPeers.remove(peer);
-                outgoing.remove(peer);
-            }
-        }
-        listener.onFileResult(message, stopped);
+    private void deliverSnapshot(boolean login, Msg msg) {
+        listener.onSnapshot(login, self, msg.str("color"), msg.friends(), msg.people("requests"),
+                msg.people("outgoing"), msg.sessions());
     }
 
     private static String textOr(String message, String fallback) {

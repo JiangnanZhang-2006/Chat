@@ -5,11 +5,7 @@ import javafx.scene.control.Alert;
 import java.util.Set;
 
 public final class Alerts {
-    private static final Set<String> SUCCESS = Set.of(
-            "注册成功",
-            "申请已发送",
-            "已成为好友",
-            "对方已同意");
+    private static final Set<String> SUCCESS = Set.of("注册成功");
 
     private Alerts() {
     }

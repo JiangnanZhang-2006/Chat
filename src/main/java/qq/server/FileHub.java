@@ -17,23 +17,32 @@ final class FileHub {
     private final ConcurrentHashMap<InviteKey, Invite> invites = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Transfer> transfers = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Set<Transfer>> byUser = new ConcurrentHashMap<>();
+    private volatile FileLog log = (messageId, from, to, status, alertSender, alert) -> {
+    };
 
     FileHub(OnlineTable online) {
         this.online = online;
     }
 
-    void offer(Session session, String to, String filename, long length) throws IOException {
+    void setLog(FileLog log) {
+        if (log != null) {
+            this.log = log;
+        }
+    }
+
+    void offer(Session session, String to, String filename, long length, String messageId, long time) {
         String from = session.username();
         String name = baseName(filename);
-        if (!online.isOnline(to)) {
-            Wire.send(session.out(), Msg.of("file_result").put("message", "对方不在线"));
-            return;
+        Invite previous = invites.put(new InviteKey(from, to), new Invite(name, length, messageId));
+        if (previous != null) {
+            log.onFileStatus(previous.messageId(), from, to, "cancelled", false, "");
         }
-        invites.put(new InviteKey(from, to), new Invite(name, length));
         online.send(to, Msg.of("file_incoming")
                 .put("from", from)
                 .put("filename", name)
-                .put("length", length));
+                .put("length", length)
+                .put("id", messageId)
+                .put("time", time));
     }
 
     void cancel(Session session, String to) {
@@ -41,6 +50,7 @@ final class FileHub {
         if (invite == null) {
             return;
         }
+        log.onFileStatus(invite.messageId(), session.username(), to, "cancelled", false, "");
         online.send(to, Msg.of("file_cancel").put("from", session.username()));
     }
 
@@ -51,12 +61,14 @@ final class FileHub {
             return;
         }
         if (!online.isOnline(from)) {
-            Wire.send(session.out(), Msg.of("file_result").put("message", "对方不在线"));
+            log.onFileStatus(invite.messageId(), from, session.username(), "offline", false, "");
+            Wire.send(session.out(), Msg.of("file_result").put("id", invite.messageId()).put("message", "对方不在线"));
             return;
         }
         String transferId = UUID.randomUUID().toString();
-        Transfer transfer = new Transfer(transferId, from, session.username(), invite.length());
+        Transfer transfer = new Transfer(transferId, invite.messageId(), from, session.username(), invite.length());
         register(transfer);
+        log.onFileStatus(invite.messageId(), from, session.username(), "transferring", false, "");
         online.send(from, Msg.of("file_ready")
                 .put("transferId", transferId)
                 .put("filename", invite.filename())
@@ -83,12 +95,15 @@ final class FileHub {
         List<InviteKey> keys = new ArrayList<>(invites.keySet());
         for (InviteKey key : keys) {
             if (username.equals(key.from())) {
-                if (invites.remove(key) != null) {
+                Invite invite = invites.remove(key);
+                if (invite != null) {
+                    log.onFileStatus(invite.messageId(), key.from(), key.to(), "cancelled", false, "");
                     online.send(key.to(), Msg.of("file_cancel").put("from", username));
                 }
             } else if (username.equals(key.to())) {
-                if (invites.remove(key) != null) {
-                    online.send(key.from(), Msg.of("file_result").put("message", "对方未接收"));
+                Invite invite = invites.remove(key);
+                if (invite != null) {
+                    log.onFileStatus(invite.messageId(), key.from(), key.to(), "unreceived", true, "对方未接收");
                 }
             }
         }
@@ -99,6 +114,15 @@ final class FileHub {
         for (Transfer transfer : new ArrayList<>(mine)) {
             transfer.abortBecause(username, online, this);
         }
+    }
+
+    void note(String messageId, String from, String to, boolean ok, boolean alertSender) {
+        String status = ok ? "done" : "failed";
+        String alert = "";
+        if (!ok && alertSender) {
+            alert = "传输失败";
+        }
+        log.onFileStatus(messageId, from, to, status, !ok && alertSender, alert);
     }
 
     void unregister(Transfer transfer) {
@@ -133,6 +157,10 @@ final class FileHub {
     private record InviteKey(String from, String to) {
     }
 
-    private record Invite(String filename, long length) {
+    private record Invite(String filename, long length, String messageId) {
+    }
+
+    interface FileLog {
+        void onFileStatus(String messageId, String from, String to, String status, boolean alertSender, String alert);
     }
 }

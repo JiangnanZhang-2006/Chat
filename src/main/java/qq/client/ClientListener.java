@@ -1,9 +1,10 @@
 package qq.client;
 
+import qq.protocol.ChatRecord;
 import qq.protocol.FriendView;
+import qq.protocol.SessionView;
 
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public interface ClientListener {
@@ -11,37 +12,42 @@ public interface ClientListener {
 
     void onRegisterOk();
 
-    void onLoginOk(List<FriendView> friends, List<String> requests, Map<String, Integer> unread);
-
     void onFailed(String message);
 
-    void onFriendRequest(String from);
+    void onSnapshot(boolean login, String selfName, String color, List<FriendView> friends, List<FriendView> requests,
+                    List<FriendView> outgoing, List<SessionView> sessions);
 
-    void onFriendAccepted(String username, boolean online, String message);
+    void onHistory(String username, List<ChatRecord> messages);
 
-    void onFriendRejected(String username, String message);
+    void onChatAck(String id, long time);
+
+    void onChatFail(String id);
+
+    void onIncomingText(String id, String from, String text, long time);
+
+    void onRead(List<String> ids);
 
     void onPresence(String username, boolean online);
 
-    void onRefresh(List<FriendView> friends, List<String> requests, Map<String, Integer> unread);
+    void onFriendRequest(String from, String color, boolean online, ChatRecord card);
 
-    void onChatLine(String username, String line);
+    void onFriendAccepted(String username, String color, boolean online, ChatRecord card);
 
-    void onUnread(String username, int count);
+    void onFriendRejected(String username, String color, ChatRecord card);
 
-    void onChatFailed(String username, String id, String message);
+    void onAddFriend(boolean ok, String username, String color, boolean online, boolean friend, String message);
 
-    void onAddFriendResult(String username, String message, boolean online);
+    void onAccept(boolean ok, String username, String color, boolean online, String message, ChatRecord card);
 
-    void onAcceptResult(boolean ok, String username, boolean online, String message);
+    void onReject(boolean ok, String username, String color, String message, ChatRecord card);
 
-    void onRejectResult(boolean ok, String username, String message);
+    void onFileStatus(String id, String status, long time);
 
-    void onFileIncoming(String from, String filename, long length, AtomicBoolean valid);
+    void onFileIncoming(String id, String from, String filename, long length, long time, AtomicBoolean valid);
 
     void onFileCancel(String from);
 
-    void onFileResult(String message, List<String> stoppedPeers);
+    void onFileResult(String id, String message);
 
     void onOutgoingReady(String peer);
 

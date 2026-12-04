@@ -1,7 +1,5 @@
 package qq.server;
 
-import qq.protocol.Msg;
-
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -15,6 +13,7 @@ final class Transfer {
     private static final int BUFFER_SIZE = 8192;
 
     private final String id;
+    private final String messageId;
     private final String senderName;
     private final String receiverName;
     private final long length;
@@ -26,8 +25,9 @@ final class Transfer {
     private boolean ended;
     private boolean silent;
 
-    Transfer(String id, String senderName, String receiverName, long length) {
+    Transfer(String id, String messageId, String senderName, String receiverName, long length) {
         this.id = id;
+        this.messageId = messageId;
         this.senderName = senderName;
         this.receiverName = receiverName;
         this.length = length;
@@ -96,10 +96,8 @@ final class Transfer {
             lock.notifyAll();
         }
         closeSockets();
-        if (notifySender) {
-            online.send(senderName, Msg.of("file_result").put("message", "传输失败"));
-        }
         hub.unregister(this);
+        hub.note(messageId, senderName, receiverName, false, notifySender);
     }
 
     private void runSender(OnlineTable online, FileHub hub) {
@@ -222,10 +220,8 @@ final class Transfer {
             lock.notifyAll();
         }
         closeSockets();
-        if (report) {
-            online.send(senderName, Msg.of("file_result").put("message", "传输失败"));
-        }
         hub.unregister(this);
+        hub.note(messageId, senderName, receiverName, ok, report);
     }
 
     private void closeSockets() {

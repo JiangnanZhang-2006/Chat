@@ -1,9 +1,11 @@
 package qq.server;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import qq.protocol.AvatarColors;
+import qq.protocol.ChatRecord;
+import qq.protocol.ChatTexts;
 import qq.protocol.FriendView;
 import qq.protocol.Msg;
+import qq.protocol.SessionView;
 import qq.protocol.Wire;
 import qq.server.db.Database;
 
@@ -13,11 +15,10 @@ import java.net.Socket;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
 
 final class Router {
-    private static final ObjectMapper MAPPER = new ObjectMapper();
-
     private final Database database;
     private final OnlineTable online;
     private final FileHub files;
@@ -52,7 +53,9 @@ final class Router {
         switch (type) {
             case "register" -> register(session, msg);
             case "login" -> login(session, msg);
-            case "refresh" -> refresh(session);
+            case "refresh" -> refresh(session, msg);
+            case "history" -> history(session, msg);
+            case "read" -> read(session, msg);
             case "add_friend" -> addFriend(session, msg);
             case "accept" -> accept(session, msg);
             case "reject" -> reject(session, msg);
@@ -82,6 +85,30 @@ final class Router {
         }
     }
 
+    void onFileStatus(String messageId, String from, String to, String status, boolean alertSender, String alert) {
+        try {
+            if (messageId != null && !messageId.isEmpty()) {
+                database.updateFileStatus(messageId, status);
+            }
+        } catch (SQLException ex) {
+            System.err.println(Database.errorLine(ex));
+        }
+        if (messageId != null && !messageId.isEmpty()) {
+            Msg push = Msg.of("file_status").put("id", messageId).put("status", status);
+            online.send(from, push);
+            if (!from.equals(to)) {
+                online.send(to, push);
+            }
+        }
+        if (alertSender && alert != null && !alert.isEmpty()) {
+            Msg result = Msg.of("file_result").put("message", alert);
+            if (messageId != null && !messageId.isEmpty()) {
+                result.put("id", messageId);
+            }
+            online.send(from, result);
+        }
+    }
+
     private void register(Session session, Msg msg) throws SQLException, IOException {
         Database.RegisterStatus status = database.register(msg.str("username"), msg.str("password"));
         boolean ok = status == Database.RegisterStatus.CREATED;
@@ -108,54 +135,72 @@ final class Router {
             }
         }
         session.setUsername(username);
+        Msg result = snapshot("login_result", username).put("username", username);
+        Wire.send(session.out(), result);
         Session previous = online.replace(username, session);
         if (previous != null && previous != session) {
             previous.markReplaced();
             previous.closeSocket();
         }
-        List<FriendView> friends = friendViews(username);
-        List<String> requests = database.requestsTo(username);
-        Wire.send(session.out(), Msg.of("login_result")
-                .put("ok", true)
-                .put("message", "")
-                .putFriends(friends)
-                .putRequests(requests));
-        Msg presence = Msg.of("presence").put("username", username).put("online", true);
-        for (FriendView friend : friends) {
-            online.send(friend.username(), presence);
-        }
+        broadcast(username, true);
         session.scheduleLoginPing();
     }
 
-    private void refresh(Session session) throws SQLException, IOException {
+    private void refresh(Session session, Msg msg) throws SQLException, IOException {
         String username = session.username();
-        Wire.send(session.out(), Msg.of("refresh_result")
-                .put("ok", true)
-                .put("message", "")
-                .putFriends(friendViews(username))
-                .putRequests(database.requestsTo(username)));
+        Wire.send(session.out(), snapshot("refresh_result", username));
+        String peer = resolveUser(msg.str("username"));
+        if (!peer.isEmpty()) {
+            sendHistory(session, peer);
+        }
+    }
+
+    private void history(Session session, Msg msg) throws SQLException, IOException {
+        String peer = resolveUser(msg.str("username"));
+        if (peer.isEmpty()) {
+            return;
+        }
+        sendHistory(session, peer);
+    }
+
+    private void read(Session session, Msg msg) throws SQLException {
+        String peer = resolveUser(msg.str("username"));
+        if (peer.isEmpty()) {
+            return;
+        }
+        List<String> ids = database.markRead(session.username(), peer);
+        if (ids.isEmpty()) {
+            return;
+        }
+        online.send(peer, Msg.of("read_receipt").put("username", session.username()).putIds(ids));
     }
 
     private void addFriend(Session session, Msg msg) throws SQLException, IOException {
         Database.AddFriend result = database.addFriend(session.username(), msg.str("username"));
         switch (result.status()) {
-            case MISSING -> addFriendResult(session, false, "该用户不存在");
-            case SELF -> addFriendResult(session, false, "不能添加自己");
-            case FRIEND -> addFriendResult(session, false, "已是好友");
-            case ALREADY_SENT -> addFriendResult(session, false, "已发送过申请");
+            case MISSING -> addFriendResult(session, false, "该用户不存在", "", false, "", false, null);
+            case SELF -> addFriendResult(session, false, "不能添加自己", result.other(), false, "", false, null);
+            case FRIEND -> addFriendResult(session, false, "已是好友", result.other(), false, "", false, null);
+            case ALREADY_SENT -> addFriendResult(session, false, "已发送过申请", result.other(), false, "", false, null);
             case BECAME -> {
-                Wire.send(session.out(), Msg.of("add_friend_result")
-                        .put("ok", true)
-                        .put("message", "已成为好友")
-                        .put("online", online.isOnline(result.other())));
+                ChatRecord card = store(session.username(), result.other(), "reply", ChatTexts.ACCEPTED);
+                addFriendResult(session, true, "", result.other(), online.isOnline(result.other()),
+                        database.colorOf(result.other()), true, card);
                 online.send(result.other(), Msg.of("friend_accepted")
                         .put("username", session.username())
-                        .put("online", online.isOnline(session.username()))
-                        .put("message", ""));
+                        .put("online", true)
+                        .put("color", database.colorOf(session.username()))
+                        .putCard(card));
             }
             case SENT -> {
-                addFriendResult(session, true, "申请已发送");
-                online.send(result.other(), Msg.of("friend_request").put("from", session.username()));
+                ChatRecord card = store(session.username(), result.other(), "request", ChatTexts.REQUEST);
+                addFriendResult(session, true, "", result.other(), online.isOnline(result.other()),
+                        database.colorOf(result.other()), false, card);
+                online.send(result.other(), Msg.of("friend_request")
+                        .put("from", session.username())
+                        .put("online", true)
+                        .put("color", database.colorOf(session.username()))
+                        .putCard(card));
             }
         }
     }
@@ -168,14 +213,18 @@ final class Router {
                     .put("message", "申请不存在"));
             return;
         }
+        ChatRecord card = store(session.username(), requester, "reply", ChatTexts.ACCEPTED);
         Wire.send(session.out(), Msg.of("accept_result")
                 .put("ok", true)
                 .put("username", requester)
-                .put("online", online.isOnline(requester)));
+                .put("online", online.isOnline(requester))
+                .put("color", database.colorOf(requester))
+                .putCard(card));
         online.send(requester, Msg.of("friend_accepted")
                 .put("username", session.username())
-                .put("online", online.isOnline(session.username()))
-                .put("message", "对方已同意"));
+                .put("online", true)
+                .put("color", database.colorOf(session.username()))
+                .putCard(card));
     }
 
     private void reject(Session session, Msg msg) throws SQLException, IOException {
@@ -186,49 +235,88 @@ final class Router {
                     .put("message", "申请不存在"));
             return;
         }
+        ChatRecord card = store(session.username(), requester, "reply", ChatTexts.REJECTED);
         Wire.send(session.out(), Msg.of("reject_result")
                 .put("ok", true)
-                .put("username", requester));
+                .put("username", requester)
+                .put("color", database.colorOf(requester))
+                .putCard(card));
         online.send(requester, Msg.of("friend_rejected")
                 .put("username", session.username())
-                .put("message", "对方已拒绝"));
+                .put("color", database.colorOf(session.username()))
+                .putCard(card));
     }
 
     private void chat(Session session, Msg msg) throws SQLException, IOException {
-        String to = msg.str("to");
+        String me = session.username();
+        String to = resolveUser(msg.str("to"));
         String text = msg.str("text");
-        Session target = online.get(to);
-        if (target == null && !to.isEmpty()) {
-            String found = database.findUser(to);
-            if (found != null) {
-                target = online.get(found);
-            }
+        String id = msg.str("id");
+        if (id.isEmpty()) {
+            id = UUID.randomUUID().toString();
         }
-        if (target == null) {
-            sendChatFail(session, msg, to, text);
+        if (to.isEmpty() || text.isEmpty() || !database.isFriend(me, to)) {
+            sendChatFail(session, id, msg.str("to"));
             return;
         }
-        Msg forward = Msg.of("chat")
-                .put("from", session.username())
-                .put("to", to)
-                .put("text", text);
-        copyId(msg, forward);
-        forward.put("time", System.currentTimeMillis());
+        long time = System.currentTimeMillis();
+        ChatRecord record = new ChatRecord(id, me, to, time, "text", text, "", 0L, "", false);
         try {
-            Wire.send(target.out(), forward);
+            database.insert(record);
+        } catch (SQLException ex) {
+            sendChatFail(session, id, to);
+            return;
+        }
+        Wire.send(session.out(), Msg.of("chat_ack").put("id", id).put("to", to).put("time", time));
+        Session target = online.get(to);
+        if (target == null) {
+            return;
+        }
+        try {
+            Wire.send(target.out(), Msg.of("chat")
+                    .put("id", id)
+                    .put("from", me)
+                    .put("to", to)
+                    .put("text", text)
+                    .put("time", time));
         } catch (IOException ex) {
             target.closeSocket();
-            sendChatFail(session, msg, to, text);
         }
     }
 
     private void fileOffer(Session session, Msg msg) throws SQLException, IOException {
-        String target = resolveOnline(msg.str("to"));
-        if (target == null) {
-            Wire.send(session.out(), Msg.of("file_result").put("message", "对方不在线"));
+        String me = session.username();
+        String to = resolveUser(msg.str("to"));
+        String id = msg.str("id");
+        if (id.isEmpty()) {
+            id = UUID.randomUUID().toString();
+        }
+        String filename = FileHub.baseName(msg.str("filename"));
+        long length = msg.lng("length");
+        if (to.isEmpty() || filename.isEmpty() || !database.isFriend(me, to)) {
+            Wire.send(session.out(), Msg.of("file_result").put("id", id).put("message", "未送达"));
             return;
         }
-        files.offer(session, target, msg.str("filename"), msg.lng("length"));
+        long time = System.currentTimeMillis();
+        if (!online.isOnline(to)) {
+            database.insert(new ChatRecord(id, me, to, time, "file", filename, filename, length, "offline", false));
+            Wire.send(session.out(), Msg.of("file_status")
+                    .put("id", id)
+                    .put("status", "offline")
+                    .put("time", time)
+                    .put("to", to));
+            Wire.send(session.out(), Msg.of("file_result").put("id", id).put("message", "对方不在线"));
+            return;
+        }
+        database.insert(new ChatRecord(id, me, to, time, "file", filename, filename, length, "waiting", false));
+        Wire.send(session.out(), Msg.of("file_status")
+                .put("id", id)
+                .put("status", "waiting")
+                .put("time", time)
+                .put("to", to)
+                .put("filename", filename)
+                .put("length", length));
+        files.offer(session, to, filename, length, id, time);
     }
 
     private void fileCancel(Session session, Msg msg) throws SQLException {
@@ -240,39 +328,73 @@ final class Router {
     }
 
     private void offline(String username) {
+        broadcast(username, false);
+        files.onUserLeft(username);
+    }
+
+    private void broadcast(String username, boolean onlineNow) {
         try {
-            Msg presence = Msg.of("presence").put("username", username).put("online", false);
-            for (String friend : database.friendsOf(username)) {
-                online.send(friend, presence);
+            Msg presence = Msg.of("presence").put("username", username).put("online", onlineNow);
+            for (String peer : database.peers(username)) {
+                online.send(peer, presence);
             }
         } catch (SQLException ex) {
             System.err.println(Database.errorLine(ex));
         }
-        files.onUserLeft(username);
     }
 
-    private List<FriendView> friendViews(String username) throws SQLException {
-        List<FriendView> views = new ArrayList<>();
+    private Msg snapshot(String type, String username) throws SQLException {
+        List<FriendView> friends = new ArrayList<>();
         for (String name : database.friendsOf(username)) {
-            views.add(new FriendView(name, online.isOnline(name)));
+            friends.add(person(name));
         }
-        return views;
+        List<FriendView> requests = new ArrayList<>();
+        for (String name : database.requestsTo(username)) {
+            requests.add(person(name));
+        }
+        List<FriendView> outgoing = new ArrayList<>();
+        for (String name : database.requestsFrom(username)) {
+            outgoing.add(person(name));
+        }
+        List<SessionView> sessions = new ArrayList<>();
+        for (Database.SessionSeed seed : database.sessionSeeds(username)) {
+            sessions.add(new SessionView(
+                    seed.username(),
+                    seed.color(),
+                    online.isOnline(seed.username()),
+                    seed.preview(),
+                    seed.time(),
+                    seed.unread()));
+        }
+        return Msg.of(type)
+                .put("ok", true)
+                .put("message", "")
+                .put("color", database.colorOf(username))
+                .putFriends(friends)
+                .putPeople("requests", requests)
+                .putPeople("outgoing", outgoing)
+                .putSessions(sessions);
     }
 
-    private String resolveOnline(String raw) throws SQLException {
-        if (online.isOnline(raw)) {
-            return raw;
-        }
-        String found = database.findUser(raw);
-        if (found != null && online.isOnline(found)) {
-            return found;
-        }
-        return null;
+    private FriendView person(String username) throws SQLException {
+        return new FriendView(username, online.isOnline(username), database.colorOf(username));
+    }
+
+    private void sendHistory(Session session, String peer) throws SQLException, IOException {
+        Wire.send(session.out(), Msg.of("history_result")
+                .put("username", peer)
+                .putMessages(database.history(session.username(), peer)));
+    }
+
+    private ChatRecord store(String from, String to, String kind, String body) throws SQLException {
+        String id = UUID.randomUUID().toString();
+        long time = System.currentTimeMillis();
+        return database.insert(new ChatRecord(id, from, to, time, kind, body, "", 0L, "", false));
     }
 
     private String resolveUser(String raw) throws SQLException {
-        if (raw.isEmpty()) {
-            return raw;
+        if (raw == null || raw.isEmpty()) {
+            return "";
         }
         String found = database.findUser(raw);
         if (found == null) {
@@ -281,39 +403,25 @@ final class Router {
         return found;
     }
 
-    private static void addFriendResult(Session session, boolean ok, String message) throws IOException {
-        Wire.send(session.out(), Msg.of("add_friend_result").put("ok", ok).put("message", message));
+    private static void addFriendResult(Session session, boolean ok, String message, String username,
+                                        boolean online, String color, boolean friend, ChatRecord card) throws IOException {
+        Msg result = Msg.of("add_friend_result")
+                .put("ok", ok)
+                .put("message", message)
+                .put("username", username)
+                .put("online", online)
+                .put("color", color == null ? AvatarColors.normalize(null) : color)
+                .put("friend", friend);
+        if (card != null) {
+            result.putCard(card);
+        }
+        Wire.send(session.out(), result);
     }
 
-    private static void sendChatFail(Session session, Msg msg, String to, String text) throws IOException {
-        Msg fail = Msg.of("chat_fail")
+    private static void sendChatFail(Session session, String id, String to) throws IOException {
+        Wire.send(session.out(), Msg.of("chat_fail")
+                .put("id", id)
                 .put("to", to)
-                .put("text", text);
-        copyId(msg, fail);
-        fail.put("message", "对方不在线");
-        Wire.send(session.out(), fail);
-    }
-
-    private static void copyId(Msg source, Msg target) {
-        JsonNode id;
-        try {
-            id = MAPPER.readTree(source.toJson()).get("id");
-        } catch (IOException ex) {
-            return;
-        }
-        if (id == null || id.isNull()) {
-            return;
-        }
-        if (id.isTextual()) {
-            target.put("id", id.asText());
-            return;
-        }
-        if (id.isNumber()) {
-            target.put("id", id.asLong());
-            return;
-        }
-        if (id.isBoolean()) {
-            target.put("id", id.asBoolean());
-        }
+                .put("message", "未送达"));
     }
 }

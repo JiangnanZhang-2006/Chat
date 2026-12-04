@@ -19,7 +19,7 @@ class WireTest {
                 .put("text", "你好")
                 .put("seq", 42L)
                 .put("ok", true)
-                .putFriends(List.of(new FriendView("甲", true), new FriendView("乙", false)))
+                .putFriends(List.of(new FriendView("甲", true, "#3D5A80"), new FriendView("乙", false, "#2F6F4E")))
                 .putRequests(List.of("丙", "丁"));
 
         Msg parsed = Msg.parse(msg.toJson());
@@ -28,7 +28,7 @@ class WireTest {
         assertEquals("你好", parsed.str("text"));
         assertEquals(42L, parsed.lng("seq"));
         assertTrue(parsed.bool("ok"));
-        assertEquals(List.of(new FriendView("甲", true), new FriendView("乙", false)), parsed.friends());
+        assertEquals(List.of(new FriendView("甲", true, "#3D5A80"), new FriendView("乙", false, "#2F6F4E")), parsed.friends());
         assertEquals(List.of("丙", "丁"), parsed.requests());
         assertEquals("", parsed.str("missing"));
         assertEquals(0L, parsed.lng("missing"));
