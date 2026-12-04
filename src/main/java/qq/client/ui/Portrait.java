@@ -64,7 +64,7 @@ public final class Portrait extends StackPane {
     }
 
     private void paintDot(boolean online) {
-        String color = online ? "#F2F2F2" : "#8F8F8F";
+        String color = online ? "#22C55E" : "#8F8F8F";
         dot.setStyle("-fx-background-radius: 4; -fx-background-color: " + color
                 + "; -fx-border-color: #000000; -fx-border-radius: 4; -fx-border-width: 1;");
     }

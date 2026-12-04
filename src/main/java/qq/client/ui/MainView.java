@@ -628,6 +628,7 @@ public final class MainView {
         HBox row = new HBox(8);
         row.setMaxWidth(Double.MAX_VALUE);
         if (mine) {
+            block.setAlignment(Pos.CENTER_RIGHT);
             Region spacer = new Region();
             HBox.setHgrow(spacer, Priority.ALWAYS);
             row.getChildren().addAll(spacer, block);
