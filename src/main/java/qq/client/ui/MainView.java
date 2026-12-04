@@ -45,11 +45,10 @@ public final class MainView {
     private final Map<String, Person> people = new LinkedHashMap<>();
     private final List<Item> items = new ArrayList<>();
     private final TextField search = new TextField();
-    private final TextField addName = new TextField();
+    private final Button addFriends = new Button("添加朋友");
     private final TextArea input = new TextArea();
     private final Button fileButton = new Button("文件");
     private final VBox listBox = new VBox(4);
-    private final HBox addRow = new HBox(8);
     private final VBox messageBox = new VBox(12);
     private final Label headerName = new Label();
     private final Label headerStatus = new Label();
@@ -57,6 +56,7 @@ public final class MainView {
     private final HBox composer = new HBox(8);
     private final BorderPane thread = new BorderPane();
     private final StackPane threadCenter = new StackPane();
+    private static final String ADD_ICON = "M6.2 7.5a2.1 2.1 0 1 0 0-4.2 2.1 2.1 0 0 0 0 4.2zM2.6 14.8c.45-2.2 2-3.5 3.6-3.5 1.1 0 2 .4 2.7 1M12.3 8.2h4.4M14.5 6v4.4";
     private static final String CHAT_ICON = "M3.2 5.4h11.4c1 0 1.8.8 1.8 1.8v5.2c0 1-.8 1.8-1.8 1.8H8.4L4.8 17.6v-3.4H3.2c-1 0-1.8-.8-1.8-1.8V7.2c0-1 .8-1.8 1.8-1.8z";
     private static final String CONTACTS_ICON = "M10 9.3a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2zM4.6 16.6c.5-2.4 2.3-3.7 5.4-3.7s4.9 1.3 5.4 3.7";
 
@@ -80,15 +80,15 @@ public final class MainView {
         this.selfColor = AvatarColors.normalize(selfColor);
         search.setPromptText("搜索");
         search.textProperty().addListener((value, oldText, text) -> renderLists());
-        addName.setPromptText("用户名");
-        addName.setOnAction(event -> submitAdd());
-        Button add = new Button("添加");
-        add.getStyleClass().add("primary");
-        add.setOnAction(event -> submitAdd());
-        addRow.getChildren().addAll(addName, add);
-        HBox.setHgrow(addName, Priority.ALWAYS);
-        addRow.setVisible(false);
-        addRow.setManaged(false);
+        addFriends.setGraphic(addIcon());
+        addFriends.setContentDisplay(ContentDisplay.LEFT);
+        addFriends.setGraphicTextGap(6);
+        addFriends.setAlignment(Pos.CENTER);
+        addFriends.setMaxWidth(Double.MAX_VALUE);
+        addFriends.getStyleClass().add("add-friend");
+        addFriends.setOnAction(event -> actions.showAddFriend());
+        addFriends.setVisible(false);
+        addFriends.setManaged(false);
         input.setPromptText("输入消息");
         input.setWrapText(true);
         input.setPrefRowCount(3);
@@ -168,7 +168,7 @@ public final class MainView {
         listScroll.setFitToWidth(true);
         listScroll.getStyleClass().add("thread-scroll");
         VBox.setVgrow(listScroll, Priority.ALWAYS);
-        VBox middle = new VBox(8, search, addRow, listScroll);
+        VBox middle = new VBox(8, search, addFriends, listScroll);
         middle.setPadding(new Insets(12, 8, 12, 8));
         middle.setPrefWidth(300);
         middle.setMinWidth(260);
@@ -537,15 +537,6 @@ public final class MainView {
         renderComposer();
     }
 
-    private void submitAdd() {
-        String name = addName.getText() == null ? "" : addName.getText().trim();
-        if (name.isEmpty()) {
-            return;
-        }
-        addName.clear();
-        actions.addFriend(name);
-    }
-
     private void submitText() {
         if (selected.isEmpty()) {
             return;
@@ -644,8 +635,8 @@ public final class MainView {
 
     private void renderLists() {
         listBox.getChildren().clear();
-        addRow.setVisible(contacts);
-        addRow.setManaged(contacts);
+        addFriends.setVisible(contacts);
+        addFriends.setManaged(contacts);
         String needle = search.getText() == null ? "" : search.getText().trim().toLowerCase(Locale.ROOT);
         if (contacts) {
             renderContacts(needle);
@@ -889,6 +880,19 @@ public final class MainView {
         return label;
     }
 
+    private static StackPane addIcon() {
+        SVGPath path = new SVGPath();
+        path.setContent(ADD_ICON);
+        path.getStyleClass().add("add-icon");
+        path.setMouseTransparent(true);
+        StackPane box = new StackPane(path);
+        box.setMinSize(16, 16);
+        box.setPrefSize(16, 16);
+        box.setMaxSize(16, 16);
+        box.setMouseTransparent(true);
+        return box;
+    }
+
     private static StackPane railIcon(String content) {
         SVGPath path = new SVGPath();
         path.setContent(content);
@@ -1043,6 +1047,8 @@ interface ShellActions {
     void refresh();
 
     void exit();
+
+    void showAddFriend();
 
     void addFriend(String username);
 

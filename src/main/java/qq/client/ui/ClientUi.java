@@ -27,6 +27,10 @@ public final class ClientUi implements ClientListener, ShellActions {
     private Stage registerStage;
     private Stage loginStage;
     private Stage mainStage;
+    private AddFriendWindow addWindow;
+    private String lookupQuery = "";
+    private String lookupUser = "";
+    private Avatar lookupAvatar = Avatar.NONE;
     private boolean leaving;
     private boolean navigating;
     private boolean mainReady;
@@ -163,15 +167,35 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     @Override
+    public void onLookup(String query, String status, String username, String color, Avatar avatar) {
+        if (addWindow == null || !addWindow.isShowing() || !query.equals(lookupQuery)) {
+            return;
+        }
+        boolean person = "none".equals(status) || "incoming".equals(status)
+                || "friend".equals(status) || "outgoing".equals(status);
+        lookupUser = person ? username : "";
+        lookupAvatar = person && avatar != null ? avatar : Avatar.NONE;
+        addWindow.showLookup(status, username, color, avatar);
+    }
+
+    @Override
     public void onAddFriend(boolean ok, String username, String color, boolean online, boolean friend, String message) {
         if (!ok) {
-            Alerts.show(message);
+            if (addWindow != null && addWindow.isShowing()) {
+                addWindow.showFailure(message);
+            }
             return;
+        }
+        if (addWindow != null) {
+            addWindow.close();
         }
         if (mainView == null) {
             return;
         }
         mainView.noteRelation(username, color, online, friend, !friend);
+        if (username.equals(lookupUser) && lookupAvatar.present()) {
+            mainView.setPersonAvatar(username, lookupAvatar);
+        }
         mainView.openPerson(username);
     }
 
@@ -270,6 +294,9 @@ public final class ClientUi implements ClientListener, ShellActions {
 
     @Override
     public void onDisconnected() {
+        if (addWindow != null) {
+            addWindow.close();
+        }
         if (leaving) {
             return;
         }
@@ -319,9 +346,29 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     @Override
+    public void showAddFriend() {
+        if (mainStage == null) {
+            return;
+        }
+        if (addWindow == null) {
+            addWindow = new AddFriendWindow(mainStage, this::searchFriend, this::addFriend);
+        }
+        lookupQuery = "";
+        lookupUser = "";
+        lookupAvatar = Avatar.NONE;
+        addWindow.show();
+    }
+
+    private void searchFriend(String username) {
+        lookupQuery = username;
+        lookupUser = "";
+        lookupAvatar = Avatar.NONE;
+        session.lookup(username);
+    }
+
+    @Override
     public void addFriend(String username) {
         if (username == null || username.isBlank()) {
-            Alerts.show("用户名不能为空");
             return;
         }
         session.addFriend(username.trim());
@@ -485,6 +532,9 @@ public final class ClientUi implements ClientListener, ShellActions {
             prompt.close();
         }
         savePrompts.clear();
+        if (addWindow != null) {
+            addWindow.close();
+        }
         closeStage(registerStage);
         closeStage(loginStage);
         closeStage(mainStage);

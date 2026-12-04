@@ -76,6 +76,10 @@ public final class ClientSession {
         worker(() -> send(Msg.of("read").put("username", username)));
     }
 
+    public void lookup(String username) {
+        worker(() -> send(Msg.of("lookup").put("username", username)));
+    }
+
     public void addFriend(String username) {
         worker(() -> send(Msg.of("add_friend").put("username", username)));
     }
@@ -322,6 +326,8 @@ public final class ClientSession {
             case "friend_accepted" -> listener.onFriendAccepted(
                     msg.str("username"), msg.str("color"), msg.bool("online"), msg.card());
             case "friend_rejected" -> listener.onFriendRejected(msg.str("username"), msg.str("color"), msg.card());
+            case "lookup_result" -> listener.onLookup(
+                    msg.str("query"), msg.str("status"), msg.str("username"), msg.str("color"), avatar(msg));
             case "add_friend_result" -> listener.onAddFriend(
                     msg.bool("ok"), msg.str("username"), msg.str("color"), msg.bool("online"), msg.bool("friend"), msg.str("message"));
             case "accept_result" -> listener.onAccept(

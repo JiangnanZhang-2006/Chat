@@ -71,6 +71,80 @@
     -fx-border-color: transparent;
 }
 
+.theme-black .button.add-friend,
+.theme-black .button.lookup-go,
+.theme-black .button.add-friend:hover,
+.theme-black .button.lookup-go:hover {
+    -fx-background-color: #B59CFF;
+    -fx-text-fill: #18181B;
+    -fx-border-color: transparent;
+}
+
+.theme-light .button.add-friend,
+.theme-light .button.lookup-go,
+.theme-light .button.add-friend:hover,
+.theme-light .button.lookup-go:hover {
+    -fx-background-color: #422AD5;
+    -fx-text-fill: #FFFFFF;
+    -fx-border-color: transparent;
+}
+
+.button.add-friend {
+    -fx-background-radius: 999;
+    -fx-border-radius: 999;
+    -fx-padding: 8 14 8 14;
+    -fx-pref-height: 40;
+    -fx-font-size: 14px;
+}
+
+.button.lookup-go {
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+    -fx-padding: 6 16 6 16;
+    -fx-min-width: 72;
+    -fx-pref-height: 36;
+    -fx-font-size: 14px;
+}
+
+.add-friend .add-icon {
+    -fx-fill: transparent;
+    -fx-stroke: #18181B;
+    -fx-stroke-width: 1.6;
+    -fx-stroke-line-cap: round;
+    -fx-stroke-line-join: round;
+}
+
+.theme-light .add-friend .add-icon {
+    -fx-stroke: #FFFFFF;
+}
+
+.root .text-field.lookup-field {
+    -fx-background-radius: 10;
+    -fx-border-radius: 10;
+    -fx-pref-height: 36;
+}
+
+.root .button.add-action,
+.root .button.add-action:hover {
+    -fx-background-color: transparent;
+    -fx-text-fill: -qq-rail-selected;
+    -fx-border-color: transparent;
+    -fx-padding: 4 0 4 8;
+}
+
+.root .button.add-action:disabled,
+.root .button.add-action:disabled:hover {
+    -fx-text-fill: -qq-muted;
+    -fx-background-color: transparent;
+    -fx-opacity: 1;
+}
+
+.add-hint {
+    -fx-text-fill: -qq-muted;
+    -fx-font-size: 14px;
+    -fx-padding: 8 2 0 2;
+}
+
 .root .rail-button {
     -fx-background-color: transparent;
     -fx-border-color: transparent;

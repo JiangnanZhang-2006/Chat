@@ -65,6 +65,7 @@ final class Router {
             case "refresh" -> refresh(session, msg);
             case "history" -> history(session, msg);
             case "read" -> read(session, msg);
+            case "lookup" -> lookup(session, msg);
             case "add_friend" -> addFriend(session, msg);
             case "accept" -> accept(session, msg);
             case "reject" -> reject(session, msg);
@@ -243,6 +244,19 @@ final class Router {
             return;
         }
         online.send(peer, Msg.of("read_receipt").put("username", session.username()).putIds(ids));
+    }
+
+    private void lookup(Session session, Msg msg) throws SQLException, IOException {
+        String query = msg.str("username").trim();
+        Database.Lookup found = database.lookup(session.username(), query);
+        Avatar avatar = found.avatar();
+        Wire.send(session.out(), Msg.of("lookup_result")
+                .put("query", query)
+                .put("status", found.status())
+                .put("username", found.username())
+                .put("color", found.color())
+                .put("avatarMime", avatar.mime())
+                .put("avatar", avatar.data()));
     }
 
     private void addFriend(Session session, Msg msg) throws SQLException, IOException {

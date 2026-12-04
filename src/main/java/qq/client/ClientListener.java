@@ -36,6 +36,8 @@ public interface ClientListener {
 
     void onFriendRejected(String username, String color, ChatRecord card);
 
+    void onLookup(String query, String status, String username, String color, Avatar avatar);
+
     void onAddFriend(boolean ok, String username, String color, boolean online, boolean friend, String message);
 
     void onAccept(boolean ok, String username, String color, boolean online, String message, ChatRecord card);

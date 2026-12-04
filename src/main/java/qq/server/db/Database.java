@@ -47,6 +47,23 @@ public final class Database {
         }
     }
 
+    public record Lookup(String status, String username, String color, Avatar avatar) {
+        public Lookup {
+            if (status == null || status.isEmpty()) {
+                status = "missing";
+            }
+            if (username == null) {
+                username = "";
+            }
+            if (color == null) {
+                color = "";
+            }
+            if (avatar == null) {
+                avatar = Avatar.NONE;
+            }
+        }
+    }
+
     public record SessionSeed(String username, String color, String preview, long time, int unread) {
     }
 
@@ -217,6 +234,34 @@ public final class Database {
                 return names;
             }
         }
+    }
+
+    public Lookup lookup(String me, String rawOther) throws SQLException {
+        String query = rawOther == null ? "" : rawOther.trim();
+        if (query.isEmpty()) {
+            return new Lookup("missing", "", "", Avatar.NONE);
+        }
+        String other;
+        String status;
+        try (Connection connection = connect()) {
+            other = selectUsername(connection, query);
+            if (other == null) {
+                return new Lookup("missing", query, "", Avatar.NONE);
+            }
+            if (me.equals(other)) {
+                return new Lookup("self", other, "", Avatar.NONE);
+            }
+            if (isFriend(connection, me, other)) {
+                status = "friend";
+            } else if (findRequest(connection, me, other) != null) {
+                status = "outgoing";
+            } else if (findRequest(connection, other, me) != null) {
+                status = "incoming";
+            } else {
+                status = "none";
+            }
+        }
+        return new Lookup(status, other, colorOf(other), avatarOf(other));
     }
 
     public AddFriend addFriend(String me, String rawOther) throws SQLException {
