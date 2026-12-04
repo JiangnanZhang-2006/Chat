@@ -5,8 +5,9 @@ import javafx.stage.Window;
 import javafx.stage.WindowEvent;
 import qq.client.ClientListener;
 import qq.client.ClientSession;
+import qq.protocol.Avatar;
 import qq.protocol.ChatRecord;
-import qq.protocol.FriendView;
+import qq.protocol.PersonView;
 import qq.protocol.SessionView;
 
 import java.io.File;
@@ -63,11 +64,11 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     @Override
-    public void onSnapshot(boolean login, String selfName, String color, List<FriendView> friends,
-                           List<FriendView> requests, List<FriendView> outgoing, List<SessionView> sessions) {
+    public void onSnapshot(boolean login, String selfName, String color, Avatar avatar, List<PersonView> friends,
+                           List<PersonView> requests, List<PersonView> outgoing, List<SessionView> sessions) {
         if (login) {
             ensureMain(selfName, color);
-            mainView.apply(color, friends, requests, outgoing, sessions);
+            mainView.apply(color, avatar, friends, requests, outgoing, sessions);
             mainReady = true;
             mainStage.show();
             mainStage.toFront();
@@ -79,7 +80,7 @@ public final class ClientUi implements ClientListener, ShellActions {
             return;
         }
         if (mainView != null) {
-            mainView.apply(color, friends, requests, outgoing, sessions);
+            mainView.apply(color, avatar, friends, requests, outgoing, sessions);
         }
     }
 
@@ -276,6 +277,35 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     @Override
+    public void onPasswordResult(boolean ok, String message) {
+        if (!ok) {
+            Alerts.show(message);
+            return;
+        }
+        if (mainView != null) {
+            mainView.clearPasswords();
+        }
+    }
+
+    @Override
+    public void onAvatarResult(boolean ok, String message, Avatar avatar) {
+        if (!ok) {
+            Alerts.show(message);
+            return;
+        }
+        if (mainView != null) {
+            mainView.setSelfAvatar(avatar);
+        }
+    }
+
+    @Override
+    public void onAvatar(String username, Avatar avatar) {
+        if (mainView != null) {
+            mainView.setPersonAvatar(username, avatar);
+        }
+    }
+
+    @Override
     public void refresh() {
         if (mainView == null) {
             return;
@@ -332,6 +362,21 @@ public final class ClientUi implements ClientListener, ShellActions {
     @Override
     public void markRead(String username) {
         session.read(username);
+    }
+
+    @Override
+    public void changePassword(String oldPassword, String newPassword) {
+        session.changePassword(oldPassword, newPassword);
+    }
+
+    @Override
+    public void uploadAvatar(String mime, String data) {
+        session.setAvatar(mime, data);
+    }
+
+    @Override
+    public void clearAvatar() {
+        session.clearAvatar();
     }
 
     private void showRegister() {

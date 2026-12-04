@@ -4,9 +4,7 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
-import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
-import javafx.scene.control.MenuItem;
 import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
@@ -21,10 +19,11 @@ import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 import qq.client.FileNames;
 import qq.client.TimeText;
+import qq.protocol.Avatar;
 import qq.protocol.AvatarColors;
 import qq.protocol.ChatRecord;
 import qq.protocol.ChatTexts;
-import qq.protocol.FriendView;
+import qq.protocol.PersonView;
 import qq.protocol.SessionView;
 
 import java.io.File;
@@ -61,10 +60,14 @@ public final class MainView {
     private final Label chatBadge = new Label();
     private final Label contactsBadge = new Label();
     private final VBox railBox = new VBox(16);
+    private final UserBar userBar;
+    private final AccountView accountView;
     private String selfColor;
+    private Avatar selfAvatar = Avatar.NONE;
     private String selected = "";
     private String waitingPeer = "";
     private boolean contacts;
+    private boolean accountOpen;
 
     public MainView(ShellActions actions, String self, String selfColor) {
         this.actions = actions;
@@ -112,6 +115,35 @@ public final class MainView {
         composer.setAlignment(Pos.CENTER_LEFT);
         composer.getChildren().addAll(fileButton, input);
         HBox.setHgrow(input, Priority.ALWAYS);
+        railBox.getStyleClass().add("rail");
+        railBox.setAlignment(Pos.TOP_CENTER);
+        railBox.setPadding(new Insets(16, 10, 16, 10));
+        railBox.setMaxHeight(Double.MAX_VALUE);
+        userBar = new UserBar(this::showAccount, actions::refresh, actions::exit);
+        userBar.setProfile(this.self, selfColor, selfAvatar);
+        accountView = new AccountView(new AccountActions() {
+            @Override
+            public void back() {
+                showThread();
+            }
+
+            @Override
+            public void changePassword(String oldPassword, String newPassword) {
+                actions.changePassword(oldPassword, newPassword);
+            }
+
+            @Override
+            public void uploadAvatar(String mime, String data) {
+                actions.uploadAvatar(mime, data);
+            }
+
+            @Override
+            public void clearAvatar() {
+                actions.clearAvatar();
+            }
+        });
+        accountView.setVisible(false);
+        accountView.setManaged(false);
         buildThread();
         renderRail();
         renderLists();
@@ -129,11 +161,24 @@ public final class MainView {
         middle.setPadding(new Insets(12, 8, 12, 8));
         middle.setPrefWidth(300);
         middle.setMinWidth(260);
+        middle.setMaxHeight(Double.MAX_VALUE);
         middle.getStyleClass().add("column");
         Region rule = new Region();
         rule.getStyleClass().add("column-rule");
-        HBox body = new HBox(railBox, rule, middle, thread);
-        HBox.setHgrow(thread, Priority.ALWAYS);
+        rule.setMaxHeight(Double.MAX_VALUE);
+        HBox columns = new HBox(railBox, rule, middle);
+        columns.setFillHeight(true);
+        columns.setMaxHeight(Double.MAX_VALUE);
+        HBox.setHgrow(middle, Priority.ALWAYS);
+        VBox left = new VBox(columns, userBar);
+        left.setFillWidth(true);
+        VBox.setVgrow(columns, Priority.ALWAYS);
+        StackPane right = new StackPane(thread, accountView);
+        right.getStyleClass().add("column");
+        HBox.setHgrow(right, Priority.ALWAYS);
+        HBox body = new HBox(left, right);
+        HBox.setHgrow(right, Priority.ALWAYS);
+        body.setFillHeight(true);
         body.getStyleClass().add("main-root");
         return body;
     }
@@ -142,11 +187,12 @@ public final class MainView {
         return selected;
     }
 
-    public void apply(String color, List<FriendView> friends, List<FriendView> requests, List<FriendView> outgoing,
-                      List<SessionView> sessions) {
+    public void apply(String color, Avatar avatar, List<PersonView> friends, List<PersonView> requests,
+                      List<PersonView> outgoing, List<SessionView> sessions) {
         if (color != null && !color.isEmpty()) {
             selfColor = AvatarColors.normalize(color);
         }
+        selfAvatar = avatar != null && avatar.present() ? avatar : Avatar.NONE;
         Map<String, Person> next = new LinkedHashMap<>();
         if (sessions != null) {
             for (SessionView session : sessions) {
@@ -156,24 +202,24 @@ public final class MainView {
                 person.preview = session.preview() == null ? "" : session.preview();
                 person.time = session.time();
                 person.unread = session.unread();
+                Avatar face = session.avatar();
+                person.avatar = face != null && face.present() ? face : Avatar.NONE;
             }
         }
         markFriends(next, friends, true, false);
         markFriends(next, requests, false, false);
         if (requests != null) {
-            for (FriendView request : requests) {
+            for (PersonView request : requests) {
                 Person person = person(next, request.username());
                 person.incoming = true;
-                person.color = AvatarColors.normalize(request.color());
-                person.online = request.online();
+                copyPerson(person, request);
             }
         }
         if (outgoing != null) {
-            for (FriendView sent : outgoing) {
+            for (PersonView sent : outgoing) {
                 Person person = person(next, sent.username());
                 person.outgoing = true;
-                person.color = AvatarColors.normalize(sent.color());
-                person.online = sent.online();
+                copyPerson(person, sent);
             }
         }
         people.clear();
@@ -187,6 +233,42 @@ public final class MainView {
         renderLists();
         renderHeader();
         renderComposer();
+        userBar.setProfile(self, selfColor, selfAvatar);
+        if (accountOpen) {
+            accountView.setProfile(self, selfColor, selfAvatar);
+        }
+    }
+
+    public void setSelfAvatar(Avatar avatar) {
+        selfAvatar = avatar != null && avatar.present() ? avatar : Avatar.NONE;
+        renderRail();
+        userBar.setProfile(self, selfColor, selfAvatar);
+        if (accountOpen) {
+            accountView.setProfile(self, selfColor, selfAvatar);
+        }
+    }
+
+    public void setPersonAvatar(String username, Avatar avatar) {
+        if (username == null || username.isEmpty()) {
+            return;
+        }
+        if (username.equals(self)) {
+            setSelfAvatar(avatar);
+            return;
+        }
+        Person person = people.get(username);
+        if (person == null) {
+            return;
+        }
+        person.avatar = avatar != null && avatar.present() ? avatar : Avatar.NONE;
+        renderLists();
+        if (username.equals(selected)) {
+            renderMessages(false);
+        }
+    }
+
+    public void clearPasswords() {
+        accountView.clearPasswords();
     }
 
     public void openPerson(String username) {
@@ -200,6 +282,7 @@ public final class MainView {
             person.unread = 0;
         }
         items.clear();
+        showThread();
         renderRail();
         renderLists();
         renderHeader();
@@ -383,17 +466,40 @@ public final class MainView {
         }
     }
 
-    private void markFriends(Map<String, Person> next, List<FriendView> friends, boolean friend, boolean incoming) {
+    private void markFriends(Map<String, Person> next, List<PersonView> friends, boolean friend, boolean incoming) {
         if (friends == null) {
             return;
         }
-        for (FriendView view : friends) {
+        for (PersonView view : friends) {
             Person person = person(next, view.username());
             person.friend = person.friend || friend;
             person.incoming = person.incoming || incoming;
-            person.color = AvatarColors.normalize(view.color());
-            person.online = view.online();
+            copyPerson(person, view);
         }
+    }
+
+    private void showAccount() {
+        accountOpen = true;
+        accountView.setProfile(self, selfColor, selfAvatar);
+        thread.setVisible(false);
+        thread.setManaged(false);
+        accountView.setVisible(true);
+        accountView.setManaged(true);
+    }
+
+    private void showThread() {
+        accountOpen = false;
+        accountView.setVisible(false);
+        accountView.setManaged(false);
+        thread.setVisible(true);
+        thread.setManaged(true);
+    }
+
+    private static void copyPerson(Person person, PersonView view) {
+        person.color = AvatarColors.normalize(view.color());
+        person.online = view.online();
+        Avatar avatar = view.avatar();
+        person.avatar = avatar != null && avatar.present() ? avatar : Avatar.NONE;
     }
 
     private void place(ChatRecord record, boolean undelivered, boolean countUnread) {
@@ -500,18 +606,9 @@ public final class MainView {
 
     private void renderRail() {
         railBox.getChildren().clear();
-        railBox.setPadding(new Insets(16, 10, 16, 10));
-        railBox.setAlignment(Pos.TOP_CENTER);
-        railBox.getStyleClass().add("rail");
-        Portrait selfPortrait = new Portrait(self, selfColor, 40);
+        Portrait selfPortrait = new Portrait(self, selfColor, selfAvatar, 40);
         selfPortrait.hideDot();
-        ContextMenu menu = new ContextMenu();
-        MenuItem refresh = new MenuItem("刷新");
-        MenuItem exit = new MenuItem("退出");
-        refresh.setOnAction(event -> actions.refresh());
-        exit.setOnAction(event -> actions.exit());
-        menu.getItems().addAll(refresh, exit);
-        selfPortrait.setOnMouseClicked(event -> menu.show(selfPortrait, javafx.geometry.Side.RIGHT, 4, 0));
+        selfPortrait.setMouseTransparent(true);
         chatButton.getStyleClass().remove("selected");
         contactsButton.getStyleClass().remove("selected");
         if (contacts) {
@@ -638,7 +735,8 @@ public final class MainView {
         String peer = record.from();
         Person person = people.get(peer);
         String color = person == null ? AvatarColors.normalize(null) : person.color;
-        Portrait portrait = new Portrait(peer, color, 32);
+        Avatar avatar = person == null ? Avatar.NONE : person.avatar;
+        Portrait portrait = new Portrait(peer, color, avatar, 32);
         portrait.setOnline(person != null && person.online);
         Label name = new Label(peer);
         name.getStyleClass().add("peer-name");
@@ -723,7 +821,7 @@ public final class MainView {
     }
 
     private Button sessionRow(Person person) {
-        Portrait portrait = new Portrait(person.username, person.color, 40);
+        Portrait portrait = new Portrait(person.username, person.color, person.avatar, 40);
         portrait.setOnline(person.online);
         portrait.setUnread(person.unread);
         Label name = new Label(person.username);
@@ -744,7 +842,7 @@ public final class MainView {
     }
 
     private Button contactRow(Person person, String subtitle) {
-        Portrait portrait = new Portrait(person.username, person.color, 40);
+        Portrait portrait = new Portrait(person.username, person.color, person.avatar, 40);
         portrait.setOnline(person.online);
         Label name = new Label(person.username);
         name.getStyleClass().add("row-name");
@@ -890,6 +988,7 @@ public final class MainView {
     private static final class Person {
         private final String username;
         private String color = "#3D5A80";
+        private Avatar avatar = Avatar.NONE;
         private boolean online;
         private boolean friend;
         private boolean incoming;
@@ -934,4 +1033,10 @@ interface ShellActions {
     void reject(String username);
 
     void markRead(String username);
+
+    void changePassword(String oldPassword, String newPassword);
+
+    void uploadAvatar(String mime, String data);
+
+    void clearAvatar();
 }

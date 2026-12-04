@@ -10,6 +10,7 @@ public final class Styles {
     public static Scene scene(Parent root, double width, double height) {
         Scene scene = new Scene(root, width, height);
         scene.getStylesheets().add(Styles.class.getResource("/app.css").toExternalForm());
+        Theme.install(scene);
         return scene;
     }
 }

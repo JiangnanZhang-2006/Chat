@@ -1,7 +1,8 @@
 package qq.client;
 
+import qq.protocol.Avatar;
 import qq.protocol.ChatRecord;
-import qq.protocol.FriendView;
+import qq.protocol.PersonView;
 import qq.protocol.SessionView;
 
 import java.util.List;
@@ -14,8 +15,8 @@ public interface ClientListener {
 
     void onFailed(String message);
 
-    void onSnapshot(boolean login, String selfName, String color, List<FriendView> friends, List<FriendView> requests,
-                    List<FriendView> outgoing, List<SessionView> sessions);
+    void onSnapshot(boolean login, String selfName, String color, Avatar avatar, List<PersonView> friends,
+                    List<PersonView> requests, List<PersonView> outgoing, List<SessionView> sessions);
 
     void onHistory(String username, List<ChatRecord> messages);
 
@@ -52,4 +53,10 @@ public interface ClientListener {
     void onOutgoingReady(String peer);
 
     void onDisconnected();
+
+    void onPasswordResult(boolean ok, String message);
+
+    void onAvatarResult(boolean ok, String message, Avatar avatar);
+
+    void onAvatar(String username, Avatar avatar);
 }

@@ -1,6 +1,7 @@
 package qq.client;
 
 import javafx.application.Platform;
+import qq.protocol.Avatar;
 import qq.protocol.Msg;
 import qq.protocol.Wire;
 
@@ -85,6 +86,22 @@ public final class ClientSession {
 
     public void reject(String username) {
         worker(() -> send(Msg.of("reject").put("username", username)));
+    }
+
+    public void changePassword(String oldPassword, String newPassword) {
+        worker(() -> send(Msg.of("password")
+                .put("oldPassword", oldPassword == null ? "" : oldPassword)
+                .put("newPassword", newPassword == null ? "" : newPassword)));
+    }
+
+    public void setAvatar(String mime, String data) {
+        worker(() -> send(Msg.of("avatar_set")
+                .put("avatarMime", mime == null ? "" : mime)
+                .put("avatar", data == null ? "" : data)));
+    }
+
+    public void clearAvatar() {
+        worker(() -> send(Msg.of("avatar_clear")));
     }
 
     public void sendChat(String to, String text, String id) {
@@ -313,6 +330,9 @@ public final class ClientSession {
                     msg.bool("ok"), msg.str("username"), msg.str("color"), msg.str("message"), msg.card());
             case "file_status" -> listener.onFileStatus(msg.str("id"), msg.str("status"), msg.lng("time"));
             case "file_result" -> listener.onFileResult(msg.str("id"), msg.str("message"));
+            case "password_result" -> listener.onPasswordResult(msg.bool("ok"), msg.str("message"));
+            case "avatar_result" -> listener.onAvatarResult(msg.bool("ok"), msg.str("message"), avatar(msg));
+            case "avatar" -> listener.onAvatar(msg.str("username"), avatar(msg));
             default -> {
                 return;
             }
@@ -340,8 +360,17 @@ public final class ClientSession {
     }
 
     private void deliverSnapshot(boolean login, Msg msg) {
-        listener.onSnapshot(login, self, msg.str("color"), msg.friends(), msg.people("requests"),
+        listener.onSnapshot(login, self, msg.str("color"), avatar(msg), msg.friends(), msg.people("requests"),
                 msg.people("outgoing"), msg.sessions());
+    }
+
+    private static Avatar avatar(Msg msg) {
+        String mime = msg.str("avatarMime");
+        String data = msg.str("avatar");
+        if (mime.isEmpty() || data.isEmpty()) {
+            return Avatar.NONE;
+        }
+        return new Avatar(mime, data);
     }
 
     private static String textOr(String message, String fallback) {
