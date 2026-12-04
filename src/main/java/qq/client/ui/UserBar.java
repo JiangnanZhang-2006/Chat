@@ -1,24 +1,35 @@
 package qq.client.ui;
 
-import javafx.application.Platform;
+import javafx.event.EventHandler;
+import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.geometry.Side;
-import javafx.scene.control.ContextMenu;
-import javafx.scene.control.CustomMenuItem;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
+import javafx.scene.Node;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.control.MenuItem;
 import javafx.scene.control.OverrunStyle;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
 import qq.protocol.Avatar;
 
 public final class UserBar extends HBox {
+    private static final double GAP = 6;
+
     private final StackPane portraitSlot = new StackPane();
     private final Label name = new Label();
-    private final ContextMenu menu = new ContextMenu();
-    private boolean skipOpen;
+    private final VBox panel = new VBox();
+    private final EventHandler<MouseEvent> outsidePress = this::onPress;
+    private final EventHandler<MouseEvent> barRelease = this::onRelease;
+    private final EventHandler<KeyEvent> escape = this::hideOnEscape;
+    private boolean armed;
+    private boolean openAtPress;
 
     public UserBar(Runnable onAccount, Runnable onRefresh, Runnable onExit) {
         getStyleClass().add("user-bar");
@@ -40,25 +51,36 @@ public final class UserBar extends HBox {
         name.setMouseTransparent(true);
         getChildren().addAll(portraitSlot, name, gear);
 
-        MenuItem account = new MenuItem("账号");
-        account.setOnAction(event -> onAccount.run());
-        CustomMenuItem themes = new CustomMenuItem(Theme.choices());
-        themes.setHideOnClick(false);
-        MenuItem refresh = new MenuItem("刷新");
-        refresh.setOnAction(event -> onRefresh.run());
-        MenuItem exit = new MenuItem("退出");
-        exit.setOnAction(event -> onExit.run());
-        menu.getItems().addAll(account, themes, refresh, exit);
-        menu.getStyleClass().add("user-menu");
-        menu.setAutoHide(true);
-        menu.setHideOnEscape(true);
-        menu.setOnHidden(event -> {
-            skipOpen = true;
-            Platform.runLater(() -> skipOpen = false);
+        HBox themes = Theme.choices();
+        themes.getStyleClass().add("user-menu-themes");
+        themes.setMaxWidth(Double.MAX_VALUE);
+        themes.setMinHeight(36);
+        themes.setPrefHeight(36);
+        themes.setMaxHeight(36);
+        themes.setAlignment(Pos.CENTER_LEFT);
+        panel.getStyleClass().add("user-menu");
+        panel.setManaged(false);
+        panel.setVisible(false);
+        panel.setMouseTransparent(true);
+        panel.getChildren().addAll(
+                item("账号", onAccount),
+                themes,
+                item("刷新", onRefresh),
+                item("退出", onExit));
+        Theme.paint(panel);
+        Theme.listen(() -> Theme.paint(panel));
+        sceneProperty().addListener((obs, previous, scene) -> {
+            if (previous != null) {
+                previous.removeEventFilter(MouseEvent.MOUSE_PRESSED, outsidePress);
+                previous.removeEventFilter(MouseEvent.MOUSE_RELEASED, barRelease);
+                previous.removeEventFilter(KeyEvent.KEY_PRESSED, escape);
+            }
+            if (scene != null) {
+                scene.addEventFilter(MouseEvent.MOUSE_PRESSED, outsidePress);
+                scene.addEventFilter(MouseEvent.MOUSE_RELEASED, barRelease);
+                scene.addEventFilter(KeyEvent.KEY_PRESSED, escape);
+            }
         });
-        Theme.paint(menu);
-        Theme.listen(() -> Theme.paint(menu));
-        setOnMouseClicked(event -> toggle());
     }
 
     public void setProfile(String username, String color, Avatar avatar) {
@@ -69,12 +91,91 @@ public final class UserBar extends HBox {
         portraitSlot.getChildren().setAll(portrait);
     }
 
-    private void toggle() {
-        if (skipOpen || menu.isShowing()) {
-            menu.hide();
+    private Button item(String text, Runnable action) {
+        Button button = new Button(text);
+        button.getStyleClass().add("user-menu-item");
+        button.setMaxWidth(Double.MAX_VALUE);
+        button.setPrefHeight(36);
+        button.setMinHeight(36);
+        button.setAlignment(Pos.CENTER_LEFT);
+        button.setOnAction(event -> {
+            hide();
+            action.run();
+        });
+        return button;
+    }
+
+    private void onPress(MouseEvent event) {
+        armed = covers(this, event);
+        openAtPress = isOpen();
+        if (!armed && isOpen() && !covers(panel, event)) {
+            hide();
+        }
+    }
+
+    private void onRelease(MouseEvent event) {
+        if (!armed) {
             return;
         }
-        Theme.paint(menu);
-        menu.show(this, Side.TOP, 0, 0);
+        armed = false;
+        if (!covers(this, event)) {
+            return;
+        }
+        if (openAtPress) {
+            hide();
+            return;
+        }
+        open();
+        event.consume();
+    }
+
+    private void hideOnEscape(KeyEvent event) {
+        if (!isOpen() || event.getCode() != KeyCode.ESCAPE) {
+            return;
+        }
+        hide();
+        event.consume();
+    }
+
+    private boolean covers(Node node, MouseEvent event) {
+        Bounds bounds = node.localToScreen(node.getBoundsInLocal());
+        return bounds != null && bounds.contains(event.getScreenX(), event.getScreenY());
+    }
+
+    private boolean isOpen() {
+        return panel.isVisible() && panel.getParent() != null;
+    }
+
+    private void hide() {
+        panel.setVisible(false);
+        panel.setMouseTransparent(true);
+    }
+
+    private void open() {
+        Scene scene = getScene();
+        Parent root = scene == null ? null : scene.getRoot();
+        if (!(root instanceof StackPane shell)) {
+            return;
+        }
+        if (panel.getParent() != shell) {
+            shell.getChildren().add(panel);
+        }
+        panel.toFront();
+        panel.setVisible(true);
+        panel.setMouseTransparent(false);
+        panel.applyCss();
+        double width = 180;
+        double menuHeight = panel.prefHeight(width);
+        if (!Double.isFinite(menuHeight) || menuHeight < 36) {
+            menuHeight = 156;
+        }
+        panel.resize(width, menuHeight);
+        panel.layout();
+        Bounds bounds = localToScene(getBoundsInLocal());
+        if (bounds == null) {
+            return;
+        }
+        panel.setLayoutX(bounds.getMinX());
+        panel.setLayoutY(Math.max(8, bounds.getMinY() - menuHeight - GAP));
     }
 }

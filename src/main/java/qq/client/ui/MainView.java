@@ -191,7 +191,9 @@ public final class MainView {
         HBox.setHgrow(right, Priority.ALWAYS);
         body.setFillHeight(true);
         body.getStyleClass().add("main-root");
-        return body;
+        StackPane shell = new StackPane(body);
+        shell.setPickOnBounds(false);
+        return shell;
     }
 
     public String selected() {

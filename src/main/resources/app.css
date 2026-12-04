@@ -287,53 +287,65 @@
     -fx-background-color: -qq-bg;
 }
 
-.context-menu {
-    -fx-background-color: -qq-bar;
-    -fx-background-radius: 8;
+.theme-light.user-menu {
+    -fx-background-color: #F8F8F8;
+    -fx-border-color: #E4E4E7;
+}
+
+.theme-black.user-menu {
+    -fx-background-color: #000000;
+    -fx-border-color: #1F1F1F;
+}
+
+.user-menu {
+    -fx-background-radius: 12;
     -fx-background-insets: 0;
-    -fx-border-color: -qq-line;
-    -fx-border-radius: 8;
+    -fx-border-radius: 12;
     -fx-border-width: 1;
-    -fx-padding: 4 0 4 0;
+    -fx-padding: 6 0 6 0;
+    -fx-min-width: 180;
+    -fx-pref-width: 180;
+    -fx-max-width: 180;
     -fx-font-family: "Instrument Sans", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
     -fx-font-size: 14px;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.18), 16, 0.16, 0, 6);
 }
 
-.context-menu.user-menu {
-    -fx-min-width: 168;
+.user-menu .user-menu-item,
+.user-menu .user-menu-themes {
+    -fx-padding: 0 14 0 14;
+    -fx-label-padding: 0;
+    -fx-min-height: 36;
+    -fx-pref-height: 36;
+    -fx-max-height: 36;
+    -fx-alignment: center-left;
 }
 
-.context-menu .menu-item {
+.user-menu .user-menu-item {
     -fx-background-color: transparent;
-    -fx-padding: 8 14 8 14;
-}
-
-.context-menu .menu-item:focused {
-    -fx-background-color: -qq-selected;
-}
-
-.context-menu .menu-item .label {
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
     -fx-text-fill: -qq-accent;
     -fx-font-size: 14px;
+    -fx-cursor: hand;
 }
 
-.context-menu .menu-item:focused .label {
+.user-menu-item:hover,
+.user-menu-item:focused {
+    -fx-background-color: transparent;
     -fx-text-fill: -qq-accent;
 }
 
-.context-menu .custom-menu-item {
-    -fx-padding: 8 14 8 14;
-    -fx-background-color: transparent;
-}
-
-.context-menu .custom-menu-item:focused {
-    -fx-background-color: transparent;
+.user-menu-themes {
+    -fx-padding: 0 14 0 14;
 }
 
 .theme-choices {
     -fx-alignment: center-left;
     -fx-spacing: 10;
-    -fx-padding: 2 0 2 0;
+    -fx-padding: 0;
 }
 
 .theme-swatch {
