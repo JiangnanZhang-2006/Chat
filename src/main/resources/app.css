@@ -74,9 +74,21 @@
 .root .rail-button {
     -fx-background-color: transparent;
     -fx-border-color: transparent;
-    -fx-text-fill: -qq-muted;
-    -fx-font-size: 12px;
-    -fx-padding: 8 4 8 4;
+    -fx-padding: 6;
+    -fx-min-width: 36;
+    -fx-min-height: 36;
+    -fx-pref-width: 36;
+    -fx-pref-height: 36;
+    -fx-max-width: 36;
+    -fx-max-height: 36;
+}
+
+.rail-icon {
+    -fx-fill: transparent;
+    -fx-stroke: -qq-muted;
+    -fx-stroke-width: 1.6;
+    -fx-stroke-line-cap: round;
+    -fx-stroke-line-join: round;
 }
 
 .root .rail-button:hover,
@@ -84,8 +96,8 @@
     -fx-background-color: transparent;
 }
 
-.root .rail-button.selected {
-    -fx-text-fill: -qq-rail-selected;
+.root .rail-button.selected .rail-icon {
+    -fx-stroke: -qq-rail-selected;
 }
 
 .root .session-row {
@@ -125,9 +137,9 @@
 
 .rail {
     -fx-background-color: -qq-bar;
-    -fx-pref-width: 76;
-    -fx-min-width: 76;
-    -fx-max-width: 76;
+    -fx-pref-width: 56;
+    -fx-min-width: 56;
+    -fx-max-width: 56;
 }
 
 .column-rule {

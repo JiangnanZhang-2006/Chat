@@ -4,6 +4,7 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
+import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
 import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.ScrollPane;
@@ -16,6 +17,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.shape.SVGPath;
 import javafx.stage.FileChooser;
 import qq.client.FileNames;
 import qq.client.TimeText;
@@ -55,8 +57,11 @@ public final class MainView {
     private final HBox composer = new HBox(8);
     private final BorderPane thread = new BorderPane();
     private final StackPane threadCenter = new StackPane();
-    private final Button chatButton = new Button("消息");
-    private final Button contactsButton = new Button("联系人");
+    private static final String CHAT_ICON = "M3.2 5.4h11.4c1 0 1.8.8 1.8 1.8v5.2c0 1-.8 1.8-1.8 1.8H8.4L4.8 17.6v-3.4H3.2c-1 0-1.8-.8-1.8-1.8V7.2c0-1 .8-1.8 1.8-1.8z";
+    private static final String CONTACTS_ICON = "M10 9.3a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2zM4.6 16.6c.5-2.4 2.3-3.7 5.4-3.7s4.9 1.3 5.4 3.7";
+
+    private final Button chatButton = new Button();
+    private final Button contactsButton = new Button();
     private final Label chatBadge = new Label();
     private final Label contactsBadge = new Label();
     private final VBox railBox = new VBox(16);
@@ -95,6 +100,12 @@ public final class MainView {
             submitText();
         });
         fileButton.setOnAction(event -> onFileButton());
+        chatButton.setGraphic(railIcon(CHAT_ICON));
+        contactsButton.setGraphic(railIcon(CONTACTS_ICON));
+        chatButton.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+        contactsButton.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+        chatButton.setAccessibleText("消息");
+        contactsButton.setAccessibleText("联系人");
         chatButton.getStyleClass().add("rail-button");
         contactsButton.getStyleClass().add("rail-button");
         chatButton.setOnAction(event -> {
@@ -117,7 +128,7 @@ public final class MainView {
         HBox.setHgrow(input, Priority.ALWAYS);
         railBox.getStyleClass().add("rail");
         railBox.setAlignment(Pos.TOP_CENTER);
-        railBox.setPadding(new Insets(16, 10, 16, 10));
+        railBox.setPadding(new Insets(16, 8, 16, 8));
         railBox.setMaxHeight(Double.MAX_VALUE);
         userBar = new UserBar(this::showAccount, actions::refresh, actions::exit);
         userBar.setProfile(this.self, selfColor, selfAvatar);
@@ -874,6 +885,19 @@ public final class MainView {
         Label label = new Label(text);
         label.getStyleClass().add("section");
         return label;
+    }
+
+    private static StackPane railIcon(String content) {
+        SVGPath path = new SVGPath();
+        path.setContent(content);
+        path.getStyleClass().add("rail-icon");
+        path.setMouseTransparent(true);
+        StackPane box = new StackPane(path);
+        box.setMinSize(22, 22);
+        box.setPrefSize(22, 22);
+        box.setMaxSize(22, 22);
+        box.setMouseTransparent(true);
+        return box;
     }
 
     private StackPane badgeButton(Button button, Label badge) {
