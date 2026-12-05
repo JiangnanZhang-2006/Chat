@@ -160,6 +160,7 @@ final class Router {
             previous.closeSocket();
         }
         broadcast(username, true);
+        files.replay(session);
         session.scheduleLoginPing();
     }
 
@@ -389,16 +390,6 @@ final class Router {
             return;
         }
         long time = System.currentTimeMillis();
-        if (!online.isOnline(to)) {
-            database.insert(new ChatRecord(id, me, to, time, "file", filename, filename, length, "offline", false));
-            Wire.send(session.out(), Msg.of("file_status")
-                    .put("id", id)
-                    .put("status", "offline")
-                    .put("time", time)
-                    .put("to", to));
-            Wire.send(session.out(), Msg.of("file_result").put("id", id).put("message", "对方不在线"));
-            return;
-        }
         database.insert(new ChatRecord(id, me, to, time, "file", filename, filename, length, "waiting", false));
         Wire.send(session.out(), Msg.of("file_status")
                 .put("id", id)

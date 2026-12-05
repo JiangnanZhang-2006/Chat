@@ -33,16 +33,20 @@ final class FileHub {
     void offer(Session session, String to, String filename, long length, String messageId, long time) {
         String from = session.username();
         String name = baseName(filename);
-        Invite previous = invites.put(new InviteKey(from, to), new Invite(name, length, messageId));
+        Invite invite = new Invite(name, length, messageId, time);
+        Invite previous = invites.put(new InviteKey(from, to), invite);
         if (previous != null) {
             log.onFileStatus(previous.messageId(), from, to, "cancelled", false, "");
         }
-        online.send(to, Msg.of("file_incoming")
-                .put("from", from)
-                .put("filename", name)
-                .put("length", length)
-                .put("id", messageId)
-                .put("time", time));
+        Session target = online.get(to);
+        if (target != null && invite.claimPrompt()) {
+            try {
+                Wire.send(target.out(), incoming(from, invite, false));
+            } catch (IOException ex) {
+                invite.releasePrompt();
+                target.closeSocket();
+            }
+        }
     }
 
     void cancel(Session session, String to) {
@@ -61,8 +65,7 @@ final class FileHub {
             return;
         }
         if (!online.isOnline(from)) {
-            log.onFileStatus(invite.messageId(), from, session.username(), "offline", false, "");
-            Wire.send(session.out(), Msg.of("file_result").put("id", invite.messageId()).put("message", "对方不在线"));
+            log.onFileStatus(invite.messageId(), from, session.username(), "sender_left", false, "");
             return;
         }
         String transferId = UUID.randomUUID().toString();
@@ -97,7 +100,7 @@ final class FileHub {
             if (username.equals(key.from())) {
                 Invite invite = invites.remove(key);
                 if (invite != null) {
-                    log.onFileStatus(invite.messageId(), key.from(), key.to(), "cancelled", false, "");
+                    log.onFileStatus(invite.messageId(), key.from(), key.to(), "sender_left", false, "");
                     online.send(key.to(), Msg.of("file_cancel").put("from", username));
                 }
             } else if (username.equals(key.to())) {
@@ -113,6 +116,30 @@ final class FileHub {
         }
         for (Transfer transfer : new ArrayList<>(mine)) {
             transfer.abortBecause(username, online, this);
+        }
+    }
+
+    void replay(Session session) {
+        String me = session.username();
+        if (me == null || me.isEmpty()) {
+            return;
+        }
+        for (var entry : invites.entrySet()) {
+            InviteKey key = entry.getKey();
+            if (!me.equals(key.to())) {
+                continue;
+            }
+            Invite invite = entry.getValue();
+            if (!invite.claimPrompt()) {
+                continue;
+            }
+            try {
+                Wire.send(session.out(), incoming(key.from(), invite, true));
+            } catch (IOException ex) {
+                invite.releasePrompt();
+                session.closeSocket();
+                return;
+            }
         }
     }
 
@@ -157,7 +184,57 @@ final class FileHub {
     private record InviteKey(String from, String to) {
     }
 
-    private record Invite(String filename, long length, String messageId) {
+    private static Msg incoming(String from, Invite invite, boolean replay) {
+        return Msg.of("file_incoming")
+                .put("from", from)
+                .put("filename", invite.filename())
+                .put("length", invite.length())
+                .put("id", invite.messageId())
+                .put("time", invite.time())
+                .put("replay", replay);
+    }
+
+    private static final class Invite {
+        private final String filename;
+        private final long length;
+        private final String messageId;
+        private final long time;
+        private boolean prompted;
+
+        private Invite(String filename, long length, String messageId, long time) {
+            this.filename = filename;
+            this.length = length;
+            this.messageId = messageId;
+            this.time = time;
+        }
+
+        private String filename() {
+            return filename;
+        }
+
+        private long length() {
+            return length;
+        }
+
+        private String messageId() {
+            return messageId;
+        }
+
+        private long time() {
+            return time;
+        }
+
+        private synchronized boolean claimPrompt() {
+            if (prompted) {
+                return false;
+            }
+            prompted = true;
+            return true;
+        }
+
+        private synchronized void releasePrompt() {
+            prompted = false;
+        }
     }
 
     interface FileLog {
