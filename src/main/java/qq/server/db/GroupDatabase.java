@@ -1,0 +1,520 @@
+package qq.server.db;
+
+import qq.protocol.GroupLine;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Types;
+import java.util.ArrayList;
+import java.util.List;
+
+public final class GroupDatabase {
+    public record Seat(String username, String role, long joined, long left, boolean hidden, long lastRead) {
+    }
+
+    public record StoredLine(String id, String from, long time, String kind, String body, String target) {
+    }
+
+    private final Database database;
+
+    public GroupDatabase(Database database) {
+        this.database = database;
+    }
+
+    public void create(String id, String owner, String name, long now) throws SQLException {
+        try (Connection connection = database.connect()) {
+            connection.setAutoCommit(false);
+            try {
+                insertGroup(connection, id, owner, name);
+                insertMember(connection, id, owner, "owner", now);
+                connection.commit();
+            } catch (SQLException ex) {
+                connection.rollback();
+                throw ex;
+            }
+        }
+    }
+
+    public boolean rename(String id, String name) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE chat_group SET name = ? WHERE id = ? AND disbanded = 0")) {
+            statement.setString(1, name);
+            statement.setString(2, id);
+            return statement.executeUpdate() == 1;
+        }
+    }
+
+    public String name(String id) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT name FROM chat_group WHERE id = ?")) {
+            statement.setString(1, id);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    return "";
+                }
+                return rs.getString("name");
+            }
+        }
+    }
+
+    public boolean disbanded(String id) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT disbanded FROM chat_group WHERE id = ?")) {
+            statement.setString(1, id);
+            try (ResultSet rs = statement.executeQuery()) {
+                return rs.next() && rs.getInt("disbanded") == 1;
+            }
+        }
+    }
+
+    public boolean exists(String id) throws SQLException {
+        return !name(id).isEmpty();
+    }
+
+    public void disband(String id) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE chat_group SET disbanded = 1 WHERE id = ?")) {
+            statement.setString(1, id);
+            statement.executeUpdate();
+        }
+    }
+
+    public Seat seat(String groupId, String username) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT username, role, joined_ms, left_ms, hidden, last_read_ms FROM group_member "
+                             + "WHERE group_id = ? AND username = ?")) {
+            statement.setString(1, groupId);
+            statement.setString(2, username);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                return readSeat(rs);
+            }
+        }
+    }
+
+    public List<Seat> seats(String groupId) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT username, role, joined_ms, left_ms, hidden, last_read_ms FROM group_member "
+                             + "WHERE group_id = ? ORDER BY joined_ms, username")) {
+            statement.setString(1, groupId);
+            try (ResultSet rs = statement.executeQuery()) {
+                List<Seat> seats = new ArrayList<>();
+                while (rs.next()) {
+                    seats.add(readSeat(rs));
+                }
+                return seats;
+            }
+        }
+    }
+
+    public List<String> visibleGroups(String username) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT group_id FROM group_member WHERE username = ? AND left_ms IS NULL AND hidden = 0")) {
+            statement.setString(1, username);
+            try (ResultSet rs = statement.executeQuery()) {
+                List<String> ids = new ArrayList<>();
+                while (rs.next()) {
+                    ids.add(rs.getString("group_id"));
+                }
+                return ids;
+            }
+        }
+    }
+
+    public void join(String groupId, String username, long now) throws SQLException {
+        Seat existing = seat(groupId, username);
+        try (Connection connection = database.connect()) {
+            if (existing == null) {
+                insertMember(connection, groupId, username, "member", now);
+                return;
+            }
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "UPDATE group_member SET role = 'member', joined_ms = ?, left_ms = NULL, hidden = 0 "
+                            + "WHERE group_id = ? AND username = ?")) {
+                statement.setLong(1, now);
+                statement.setString(2, groupId);
+                statement.setString(3, username);
+                statement.executeUpdate();
+            }
+        }
+    }
+
+    public void setRole(String groupId, String username, String role) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE group_member SET role = ? WHERE group_id = ? AND username = ? AND left_ms IS NULL")) {
+            statement.setString(1, role);
+            statement.setString(2, groupId);
+            statement.setString(3, username);
+            statement.executeUpdate();
+        }
+    }
+
+    public void leave(String groupId, String username, long now) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE group_member SET left_ms = ? WHERE group_id = ? AND username = ? AND left_ms IS NULL")) {
+            statement.setLong(1, now);
+            statement.setString(2, groupId);
+            statement.setString(3, username);
+            statement.executeUpdate();
+        }
+    }
+
+    public boolean hide(String groupId, String username) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE group_member SET hidden = 1 WHERE group_id = ? AND username = ? AND left_ms IS NULL")) {
+            statement.setString(1, groupId);
+            statement.setString(2, username);
+            return statement.executeUpdate() == 1;
+        }
+    }
+
+    public boolean invite(String groupId, String from, String to, String messageId) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "INSERT INTO group_invite (group_id, from_username, to_username, message_id) VALUES (?, ?, ?, ?)")) {
+            statement.setString(1, groupId);
+            statement.setString(2, from);
+            statement.setString(3, to);
+            statement.setString(4, messageId);
+            statement.executeUpdate();
+            return true;
+        } catch (SQLException ex) {
+            if (isDuplicate(ex)) {
+                return false;
+            }
+            throw ex;
+        }
+    }
+
+    public String takeInvite(String groupId, String to) throws SQLException {
+        try (Connection connection = database.connect()) {
+            connection.setAutoCommit(false);
+            try {
+                String messageId;
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "SELECT message_id FROM group_invite WHERE group_id = ? AND to_username = ?")) {
+                    statement.setString(1, groupId);
+                    statement.setString(2, to);
+                    try (ResultSet rs = statement.executeQuery()) {
+                        if (!rs.next()) {
+                            connection.rollback();
+                            return null;
+                        }
+                        messageId = rs.getString("message_id");
+                    }
+                }
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "DELETE FROM group_invite WHERE group_id = ? AND to_username = ?")) {
+                    statement.setString(1, groupId);
+                    statement.setString(2, to);
+                    statement.executeUpdate();
+                }
+                connection.commit();
+                return messageId;
+            } catch (SQLException ex) {
+                connection.rollback();
+                throw ex;
+            }
+        }
+    }
+
+    public StoredLine insertLine(String id, String groupId, String from, long time, String kind, String body, String target)
+            throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "INSERT INTO group_message (id, group_id, from_username, time_ms, kind, body, target_username) "
+                             + "VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+            statement.setString(1, id);
+            statement.setString(2, groupId);
+            statement.setString(3, from);
+            statement.setLong(4, time);
+            statement.setString(5, kind);
+            statement.setString(6, body);
+            if (target == null || target.isEmpty()) {
+                statement.setNull(7, Types.VARCHAR);
+            } else {
+                statement.setString(7, target);
+            }
+            statement.executeUpdate();
+            return new StoredLine(id, from, time, kind, body, target == null ? "" : target);
+        }
+    }
+
+    public StoredLine line(String id) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT id, group_id, from_username, time_ms, kind, body, target_username FROM group_message WHERE id = ?")) {
+            statement.setString(1, id);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                return readLine(rs);
+            }
+        }
+    }
+
+    public String groupOfLine(String id) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT group_id FROM group_message WHERE id = ?")) {
+            statement.setString(1, id);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    return "";
+                }
+                return rs.getString("group_id");
+            }
+        }
+    }
+
+    public List<StoredLine> history(String groupId, String viewer) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT id, group_id, from_username, time_ms, kind, body, target_username FROM group_message "
+                             + "WHERE group_id = ? AND (target_username IS NULL OR target_username = ? "
+                             + "OR (kind = 'ding' AND from_username = ?)) "
+                             + "ORDER BY time_ms ASC, id ASC")) {
+            statement.setString(1, groupId);
+            statement.setString(2, viewer);
+            statement.setString(3, viewer);
+            try (ResultSet rs = statement.executeQuery()) {
+                List<StoredLine> lines = new ArrayList<>();
+                while (rs.next()) {
+                    lines.add(readLine(rs));
+                }
+                return lines;
+            }
+        }
+    }
+
+    public StoredLine lastLine(String groupId, String viewer) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT id, group_id, from_username, time_ms, kind, body, target_username FROM group_message "
+                             + "WHERE group_id = ? AND (target_username IS NULL OR target_username = ? "
+                             + "OR (kind = 'ding' AND from_username = ?)) "
+                             + "ORDER BY time_ms DESC, id DESC LIMIT 1")) {
+            statement.setString(1, groupId);
+            statement.setString(2, viewer);
+            statement.setString(3, viewer);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                return readLine(rs);
+            }
+        }
+    }
+
+    public int badge(String groupId, String username) throws SQLException {
+        Seat seat = seat(groupId, username);
+        if (seat == null || seat.left != 0 || seat.hidden) {
+            return 0;
+        }
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT COUNT(*) FROM group_message WHERE group_id = ? AND time_ms > ? AND time_ms >= ? "
+                             + "AND (target_username IS NULL OR target_username = ?) "
+                             + "AND from_username <> ?")) {
+            statement.setString(1, groupId);
+            statement.setLong(2, seat.lastRead);
+            statement.setLong(3, seat.joined);
+            statement.setString(4, username);
+            statement.setString(5, username);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    return 0;
+                }
+                return rs.getInt(1);
+            }
+        }
+    }
+
+    public void touchRead(String groupId, String username, long now) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE group_member SET last_read_ms = ? WHERE group_id = ? AND username = ? AND left_ms IS NULL")) {
+            statement.setLong(1, now);
+            statement.setString(2, groupId);
+            statement.setString(3, username);
+            statement.executeUpdate();
+        }
+    }
+
+    public List<String> markTexts(String groupId, String username) throws SQLException {
+        Seat seat = seat(groupId, username);
+        List<String> fresh = new ArrayList<>();
+        if (seat == null || seat.left != 0) {
+            return fresh;
+        }
+        List<String> ids = new ArrayList<>();
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT id FROM group_message WHERE group_id = ? AND kind = 'text' AND from_username <> ? "
+                             + "AND time_ms >= ? AND target_username IS NULL")) {
+            statement.setString(1, groupId);
+            statement.setString(2, username);
+            statement.setLong(3, seat.joined);
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getString("id"));
+                }
+            }
+        }
+        try (Connection connection = database.connect()) {
+            for (String id : ids) {
+                if (markOne(connection, id, username)) {
+                    fresh.add(id);
+                }
+            }
+        }
+        return fresh;
+    }
+
+    public int unreadCount(String messageId) throws SQLException {
+        StoredLine line = line(messageId);
+        if (line == null) {
+            return 0;
+        }
+        String groupId = groupOfLine(messageId);
+        int count = 0;
+        for (Seat seat : seats(groupId)) {
+            if (!eligible(seat, line)) {
+                continue;
+            }
+            if (!hasRead(messageId, seat.username)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public List<String> readers(String messageId, boolean read) throws SQLException {
+        StoredLine line = line(messageId);
+        String groupId = groupOfLine(messageId);
+        List<String> names = new ArrayList<>();
+        if (line == null || groupId.isEmpty()) {
+            return names;
+        }
+        for (Seat seat : seats(groupId)) {
+            if (!eligible(seat, line)) {
+                continue;
+            }
+            boolean seen = hasRead(messageId, seat.username);
+            if (seen == read) {
+                names.add(seat.username);
+            }
+        }
+        return names;
+    }
+
+    public static boolean eligible(Seat seat, StoredLine line) {
+        if (seat == null || line == null || seat.left != 0 || seat.hidden) {
+            return false;
+        }
+        if (seat.username.equals(line.from)) {
+            return false;
+        }
+        return seat.joined <= line.time;
+    }
+
+    public GroupLine toLine(StoredLine stored) throws SQLException {
+        int unread = "text".equals(stored.kind) ? unreadCount(stored.id) : 0;
+        return new GroupLine(stored.id, stored.from, stored.time, stored.kind, stored.body, stored.target, unread);
+    }
+
+    private boolean hasRead(String messageId, String username) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT username FROM group_read WHERE message_id = ? AND username = ?")) {
+            statement.setString(1, messageId);
+            statement.setString(2, username);
+            try (ResultSet rs = statement.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    private static boolean markOne(Connection connection, String messageId, String username) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "INSERT INTO group_read (message_id, username) VALUES (?, ?)")) {
+            statement.setString(1, messageId);
+            statement.setString(2, username);
+            statement.executeUpdate();
+            return true;
+        } catch (SQLException ex) {
+            if (isDuplicate(ex)) {
+                return false;
+            }
+            throw ex;
+        }
+    }
+
+    private static void insertGroup(Connection connection, String id, String owner, String name) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "INSERT INTO chat_group (id, name, owner_username, disbanded) VALUES (?, ?, ?, 0)")) {
+            statement.setString(1, id);
+            statement.setString(2, name);
+            statement.setString(3, owner);
+            statement.executeUpdate();
+        }
+    }
+
+    private static void insertMember(Connection connection, String groupId, String username, String role, long now)
+            throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "INSERT INTO group_member (group_id, username, role, joined_ms, left_ms, hidden, last_read_ms) "
+                        + "VALUES (?, ?, ?, ?, NULL, 0, ?)")) {
+            statement.setString(1, groupId);
+            statement.setString(2, username);
+            statement.setString(3, role);
+            statement.setLong(4, now);
+            statement.setLong(5, now);
+            statement.executeUpdate();
+        }
+    }
+
+    private static Seat readSeat(ResultSet rs) throws SQLException {
+        long left = rs.getLong("left_ms");
+        if (rs.wasNull()) {
+            left = 0L;
+        }
+        return new Seat(
+                rs.getString("username"),
+                rs.getString("role"),
+                rs.getLong("joined_ms"),
+                left,
+                rs.getInt("hidden") == 1,
+                rs.getLong("last_read_ms"));
+    }
+
+    private static StoredLine readLine(ResultSet rs) throws SQLException {
+        String target = rs.getString("target_username");
+        return new StoredLine(
+                rs.getString("id"),
+                rs.getString("from_username"),
+                rs.getLong("time_ms"),
+                rs.getString("kind"),
+                rs.getString("body"),
+                target == null ? "" : target);
+    }
+
+    private static boolean isDuplicate(SQLException ex) {
+        return ex.getErrorCode() == 1062 || "23000".equals(ex.getSQLState());
+    }
+}

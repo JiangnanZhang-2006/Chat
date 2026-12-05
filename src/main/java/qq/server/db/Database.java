@@ -611,7 +611,7 @@ public final class Database {
         }
     }
 
-    private ChatRecord findMessage(String id) throws SQLException {
+    public ChatRecord findMessage(String id) throws SQLException {
         try (Connection connection = connect();
              PreparedStatement statement = connection.prepareStatement(
                      "SELECT id, from_username, to_username, time_ms, kind, body, filename, file_length, file_status, read_flag "
@@ -678,7 +678,7 @@ public final class Database {
         return value;
     }
 
-    private Connection connect() throws SQLException {
+    Connection connect() throws SQLException {
         return DriverManager.getConnection(url, user, password);
     }
 

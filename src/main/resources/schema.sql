@@ -33,3 +33,46 @@ CREATE TABLE IF NOT EXISTS message (
     INDEX idx_message_from (from_username, to_username, time_ms),
     INDEX idx_message_to (to_username, from_username, time_ms)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS chat_group (
+    id VARCHAR(64) PRIMARY KEY,
+    name VARCHAR(64) NOT NULL,
+    owner_username VARCHAR(64) NOT NULL,
+    disbanded TINYINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS group_member (
+    group_id VARCHAR(64) NOT NULL,
+    username VARCHAR(64) NOT NULL,
+    role VARCHAR(16) NOT NULL,
+    joined_ms BIGINT NOT NULL,
+    left_ms BIGINT NULL,
+    hidden TINYINT NOT NULL DEFAULT 0,
+    last_read_ms BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (group_id, username)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS group_invite (
+    group_id VARCHAR(64) NOT NULL,
+    from_username VARCHAR(64) NOT NULL,
+    to_username VARCHAR(64) NOT NULL,
+    message_id VARCHAR(64) NOT NULL,
+    PRIMARY KEY (group_id, to_username)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS group_message (
+    id VARCHAR(64) PRIMARY KEY,
+    group_id VARCHAR(64) NOT NULL,
+    from_username VARCHAR(64) NOT NULL,
+    time_ms BIGINT NOT NULL,
+    kind VARCHAR(16) NOT NULL,
+    body TEXT NOT NULL,
+    target_username VARCHAR(64) NULL,
+    INDEX idx_group_message (group_id, time_ms)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS group_read (
+    message_id VARCHAR(64) NOT NULL,
+    username VARCHAR(64) NOT NULL,
+    PRIMARY KEY (message_id, username)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

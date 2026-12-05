@@ -192,6 +192,89 @@ public final class Msg {
         return readRecord(node.get("card"));
     }
 
+    public Msg putGroups(List<GroupView> groups) {
+        ArrayNode array = node.putArray("groups");
+        if (groups != null) {
+            for (GroupView group : groups) {
+                writeGroup(array.addObject(), group);
+            }
+        }
+        return this;
+    }
+
+    public Msg putGroup(GroupView group) {
+        writeGroup(node.putObject("group"), group);
+        return this;
+    }
+
+    public Msg putLines(List<GroupLine> lines) {
+        ArrayNode array = node.putArray("lines");
+        if (lines != null) {
+            for (GroupLine line : lines) {
+                writeLine(array.addObject(), line);
+            }
+        }
+        return this;
+    }
+
+    public List<GroupView> groups() {
+        List<GroupView> result = new ArrayList<>();
+        JsonNode value = node.get("groups");
+        if (value == null || !value.isArray()) {
+            return result;
+        }
+        for (JsonNode item : value) {
+            GroupView group = readGroup(item);
+            if (group != null) {
+                result.add(group);
+            }
+        }
+        return result;
+    }
+
+    public GroupView group() {
+        return readGroup(node.get("group"));
+    }
+
+    public List<GroupLine> lines() {
+        List<GroupLine> result = new ArrayList<>();
+        JsonNode value = node.get("lines");
+        if (value == null || !value.isArray()) {
+            return result;
+        }
+        for (JsonNode item : value) {
+            GroupLine line = readLine(item);
+            if (line != null) {
+                result.add(line);
+            }
+        }
+        return result;
+    }
+
+    public List<String> names(String key) {
+        List<String> result = new ArrayList<>();
+        JsonNode value = node.get(key);
+        if (value == null || !value.isArray()) {
+            return result;
+        }
+        for (JsonNode item : value) {
+            if (item.isTextual()) {
+                result.add(item.asText());
+            }
+        }
+        return result;
+    }
+
+    public Msg putNames(String key, List<String> names) {
+        ArrayNode array = node.putArray(key);
+        if (names != null) {
+            for (String name : names) {
+                array.add(name);
+            }
+        }
+        return this;
+    }
+
     public List<String> ids() {
         List<String> result = new ArrayList<>();
         JsonNode value = node.get("ids");
@@ -220,6 +303,83 @@ public final class Msg {
         } catch (IOException ex) {
             throw new IllegalArgumentException(ex);
         }
+    }
+
+    private static void writeGroup(ObjectNode item, GroupView group) {
+        item.put("id", group.id());
+        item.put("name", group.name());
+        item.put("role", group.role());
+        item.put("disbanded", group.disbanded());
+        item.put("preview", group.preview());
+        item.put("time", group.time());
+        item.put("unread", group.unread());
+        ArrayNode members = item.putArray("members");
+        for (GroupMember member : group.members()) {
+            ObjectNode node = members.addObject();
+            node.put("username", member.username());
+            node.put("role", member.role());
+            node.put("online", member.online());
+            node.put("color", member.color());
+            node.put("avatarMime", member.avatar().mime());
+            node.put("avatar", member.avatar().data());
+        }
+    }
+
+    private static GroupView readGroup(JsonNode item) {
+        if (item == null || !item.isObject()) {
+            return null;
+        }
+        List<GroupMember> members = new ArrayList<>();
+        JsonNode array = item.get("members");
+        if (array != null && array.isArray()) {
+            for (JsonNode member : array) {
+                if (!member.isObject()) {
+                    continue;
+                }
+                String mime = text(member, "avatarMime");
+                String data = text(member, "avatar");
+                Avatar avatar = mime.isEmpty() && data.isEmpty() ? Avatar.NONE : new Avatar(mime, data);
+                members.add(new GroupMember(
+                        text(member, "username"),
+                        text(member, "role"),
+                        flag(member, "online"),
+                        text(member, "color"),
+                        avatar));
+            }
+        }
+        return new GroupView(
+                text(item, "id"),
+                text(item, "name"),
+                text(item, "role"),
+                flag(item, "disbanded"),
+                text(item, "preview"),
+                number(item, "time"),
+                (int) number(item, "unread"),
+                members);
+    }
+
+    private static void writeLine(ObjectNode item, GroupLine line) {
+        item.put("id", line.id());
+        item.put("from", line.from());
+        item.put("time", line.time());
+        item.put("kind", line.kind());
+        item.put("body", line.body());
+        item.put("target", line.target());
+        item.put("unread", line.unread());
+    }
+
+    private static GroupLine readLine(JsonNode item) {
+        if (item == null || !item.isObject()) {
+            return null;
+        }
+        return new GroupLine(
+                text(item, "id"),
+                text(item, "from"),
+                number(item, "time"),
+                text(item, "kind"),
+                text(item, "body"),
+                text(item, "target"),
+                (int) number(item, "unread"));
     }
 
     private static void writeRecord(ObjectNode item, ChatRecord record) {
