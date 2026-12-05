@@ -28,12 +28,14 @@ final class Router {
     private final Database database;
     private final OnlineTable online;
     private final FileHub files;
+    private final GroupHub groups;
     private final ScheduledExecutorService scheduler;
 
     Router(Database database, OnlineTable online, FileHub files, ScheduledExecutorService scheduler) {
         this.database = database;
         this.online = online;
         this.files = files;
+        this.groups = new GroupHub(database, online);
         this.scheduler = scheduler;
     }
 
@@ -73,6 +75,10 @@ final class Router {
             case "file_offer" -> fileOffer(session, msg);
             case "file_cancel" -> fileCancel(session, msg);
             case "file_accept" -> fileAccept(session, msg);
+            case "group_create", "group_rename", "group_invite", "group_accept", "group_reject",
+                    "group_leave", "group_kick", "group_admin", "group_disband", "group_hide",
+                    "group_text", "group_open", "group_history", "group_readers", "group_ding" ->
+                    groups.handle(session, msg);
             default -> {
             }
         }
@@ -461,7 +467,8 @@ final class Router {
                 .putFriends(friends)
                 .putPeople("requests", requests)
                 .putPeople("outgoing", outgoing)
-                .putSessions(sessions);
+                .putSessions(sessions)
+                .putGroups(groups.views(username));
     }
 
     private PersonView person(String username) throws SQLException {
