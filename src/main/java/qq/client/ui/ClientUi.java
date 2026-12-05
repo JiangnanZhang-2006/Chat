@@ -338,12 +338,26 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     @Override
-    public void onFileIncoming(String id, String from, String filename, long length, long time, AtomicBoolean valid) {
+    public void onFileIncoming(String id, String from, String filename, long length, long time, AtomicBoolean valid, boolean replay) {
         if (valid == null || !valid.get() || mainView == null) {
             return;
         }
         long stamp = time > 0 ? time : System.currentTimeMillis();
-        mainView.incoming(new ChatRecord(id, from, session.selfName(), stamp, "file", filename, filename, length, "waiting", false));
+        if (!replay) {
+            mainView.incoming(new ChatRecord(id, from, session.selfName(), stamp, "file", filename, filename, length, "waiting", false));
+        }
+        SaveDirectoryPrompt previous = savePrompts.remove(from);
+        if (previous != null) {
+            previous.close();
+        }
+    }
+
+    @Override
+    public void receiveFile(String from, String filename, long length) {
+        if (from == null || from.isEmpty() || filename == null || filename.isEmpty()) {
+            return;
+        }
+        AtomicBoolean valid = session.openSave(from);
         SaveDirectoryPrompt previous = savePrompts.remove(from);
         if (previous != null) {
             previous.close();

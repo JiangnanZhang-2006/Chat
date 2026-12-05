@@ -13,6 +13,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.file.Path;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -139,6 +140,10 @@ public final class ClientSession {
     public void cancelOffer(String to) {
         outgoing.remove(to);
         worker(() -> send(Msg.of("file_cancel").put("to", to)));
+    }
+
+    public AtomicBoolean openSave(String from) {
+        return saves.open(from);
     }
 
     public void acceptFile(String from, File directory, String filename) {
@@ -323,7 +328,7 @@ public final class ClientSession {
             String from = msg.str("from");
             var valid = saves.open(from);
             Platform.runLater(() -> listener.onFileIncoming(
-                    msg.str("id"), from, msg.str("filename"), msg.lng("length"), msg.lng("time"), valid));
+                    msg.str("id"), from, msg.str("filename"), msg.lng("length"), msg.lng("time"), valid, msg.bool("replay")));
             return;
         }
         if ("file_cancel".equals(type)) {

@@ -8,26 +8,40 @@ public final class ChatTexts {
     private ChatTexts() {
     }
 
-    public static String preview(String kind, String body, String filename) {
+    public static String preview(String kind, String body, String filename, boolean mine) {
         if ("file".equals(kind)) {
             String name = filename == null ? "" : filename;
             return "[文件] " + name;
         }
+        return cardBody(kind, body, mine);
+    }
+
+    public static String cardBody(String kind, String body, boolean mine) {
         if (body == null) {
             return "";
+        }
+        if (!mine) {
+            return body;
+        }
+        if ("request".equals(kind) && REQUEST.equals(body)) {
+            return "申请添加对方为好友";
+        }
+        if ("group_invite".equals(kind) && body.startsWith("邀请你加入")) {
+            return "邀请对方加入" + body.substring("邀请你加入".length());
         }
         return body;
     }
 
-    public static String fileLine(String status, long length) {
+    public static String fileLine(String status, long length, boolean mine) {
         if (status == null) {
             return size(length);
         }
         return switch (status) {
             case "waiting" -> "等待接收";
             case "cancelled" -> "已取消";
-            case "offline" -> "对方不在线";
-            case "unreceived" -> "对方未接收";
+            case "offline" -> mine ? "对方不在线" : "我方不在线";
+            case "unreceived" -> mine ? "对方未接收" : "我方未接收";
+            case "sender_left" -> mine ? "我方离线，已取消" : "对方离线，已取消";
             case "transferring" -> "传输中";
             case "failed" -> "传输失败";
             default -> size(length);

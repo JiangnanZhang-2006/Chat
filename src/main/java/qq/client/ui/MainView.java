@@ -2,6 +2,7 @@ package qq.client.ui;
 
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
@@ -54,12 +55,22 @@ public final class MainView {
     private final Button addFriends = new Button("添加朋友");
     private final Button startGroup = new Button("发起群聊");
     private final TextArea input = new TextArea();
-    private final Button fileButton = new Button("文件");
-    private final Button inviteButton = new Button("邀请");
+    private final Button fileButton = new Button();
+    private final Button send = new Button("发送");
+    private final VBox composeBox = new VBox();
     private final Button membersButton = new Button("成员");
     private final Button deleteGroup = new Button("删除群");
+    private final Label endedNotice = new Label("群已解散");
+    private final VBox endedBar = new VBox(8);
     private final VBox listBox = new VBox(4);
     private final VBox messageBox = new VBox(12);
+    private static final double FACE_SIZE = 22;
+    private static final double FACE_OVERLAP = 8;
+    private static final double FACE_SLOT = FACE_SIZE + 2 * (FACE_SIZE - FACE_OVERLAP);
+    private static final double ROW_INSET = 10;
+    private static final double LIST_SLOT = ROW_INSET + FACE_SLOT;
+    private static final double FACE_HEIGHT = 40;
+    private final StackPane headerFaces = new StackPane();
     private final Label headerName = new Label();
     private final Label headerStatus = new Label();
     private final Label empty = new Label("选择一个会话");
@@ -69,6 +80,8 @@ public final class MainView {
     private static final String ADD_ICON = "M6.2 7.5a2.1 2.1 0 1 0 0-4.2 2.1 2.1 0 0 0 0 4.2zM2.6 14.8c.45-2.2 2-3.5 3.6-3.5 1.1 0 2 .4 2.7 1M12.3 8.2h4.4M14.5 6v4.4";
     private static final String CHAT_ICON = "M3.2 5.4h11.4c1 0 1.8.8 1.8 1.8v5.2c0 1-.8 1.8-1.8 1.8H8.4L4.8 17.6v-3.4H3.2c-1 0-1.8-.8-1.8-1.8V7.2c0-1 .8-1.8 1.8-1.8z";
     private static final String CONTACTS_ICON = "M10 9.3a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2zM4.6 16.6c.5-2.4 2.3-3.7 5.4-3.7s4.9 1.3 5.4 3.7";
+    private static final String FOLDER_ICON = "M2.2 7.2h4.4l1.4-2h7.6c.7 0 1.2.5 1.2 1.2v8.2c0 .7-.5 1.2-1.2 1.2H3.4c-.7 0-1.2-.5-1.2-1.2V7.2z";
+    private static final String CLOSE_ICON = "M4.2 4.2l9.6 9.6M13.8 4.2L4.2 13.8";
 
     private final Button chatButton = new Button();
     private final Button contactsButton = new Button();
@@ -109,7 +122,8 @@ public final class MainView {
         startGroup.setManaged(false);
         input.setPromptText("输入消息");
         input.setWrapText(true);
-        input.setPrefRowCount(3);
+        input.setPrefRowCount(4);
+        input.getStyleClass().add("compose-input");
         input.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, event -> {
             if (event.getCode() != KeyCode.ENTER || event.isShiftDown()) {
                 return;
@@ -117,10 +131,55 @@ public final class MainView {
             event.consume();
             submitText();
         });
+        input.textProperty().addListener((value, oldText, text) -> refreshSend());
+        fileButton.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+        fileButton.getStyleClass().add("compose-tool");
+        fileButton.setAccessibleText("文件");
+        fileButton.setFocusTraversable(false);
         fileButton.setOnAction(event -> onFileButton());
-        inviteButton.setOnAction(event -> actions.showInvite(selectedGroup));
-        membersButton.setOnAction(event -> showMembers());
+        send.getStyleClass().add("send");
+        send.setOnAction(event -> submitText());
+        send.setFocusTraversable(false);
+        refreshSend();
+        Region toolGap = new Region();
+        HBox.setHgrow(toolGap, Priority.ALWAYS);
+        HBox composeTools = new HBox(fileButton, toolGap, send);
+        composeTools.getStyleClass().add("compose-tools");
+        composeBox.getStyleClass().add("compose-box");
+        composeBox.getChildren().addAll(input, composeTools);
+        VBox.setVgrow(input, Priority.ALWAYS);
+        membersButton.setOnAction(event -> {
+            if (membersOpen) {
+                closeMembers();
+            } else {
+                showMembers();
+            }
+        });
         deleteGroup.setOnAction(event -> actions.hideGroup(selectedGroup));
+        endedNotice.getStyleClass().add("system-line");
+        endedNotice.setMinWidth(Region.USE_PREF_SIZE);
+        endedNotice.setMaxWidth(Region.USE_PREF_SIZE);
+        Region endedLeft = endedRule();
+        Region endedRight = endedRule();
+        HBox endedLeftSlot = new HBox(endedLeft);
+        HBox endedRightSlot = new HBox(endedRight);
+        endedLeftSlot.setAlignment(Pos.CENTER_RIGHT);
+        endedRightSlot.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(endedLeftSlot, Priority.ALWAYS);
+        HBox.setHgrow(endedRightSlot, Priority.ALWAYS);
+        endedLeft.prefWidthProperty().bind(endedLeftSlot.widthProperty().divide(3));
+        endedLeft.maxWidthProperty().bind(endedLeftSlot.widthProperty().divide(3));
+        endedRight.prefWidthProperty().bind(endedRightSlot.widthProperty().divide(3));
+        endedRight.maxWidthProperty().bind(endedRightSlot.widthProperty().divide(3));
+        HBox endedRow = new HBox(10, endedLeftSlot, endedNotice, endedRightSlot);
+        endedRow.setAlignment(Pos.CENTER);
+        endedRow.setMaxWidth(Double.MAX_VALUE);
+        endedBar.setAlignment(Pos.CENTER);
+        endedBar.setFillWidth(true);
+        endedBar.setMaxWidth(Double.MAX_VALUE);
+        endedBar.getChildren().addAll(endedRow, deleteGroup);
+        endedBar.setVisible(false);
+        endedBar.setManaged(false);
         chatButton.setGraphic(railIcon(CHAT_ICON));
         contactsButton.setGraphic(railIcon(CONTACTS_ICON));
         chatButton.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
@@ -145,8 +204,9 @@ public final class MainView {
         headerName.getStyleClass().add("thread-title");
         headerStatus.getStyleClass().add("thread-status");
         composer.setAlignment(Pos.CENTER_LEFT);
-        composer.getChildren().addAll(fileButton, input, deleteGroup);
-        HBox.setHgrow(input, Priority.ALWAYS);
+        composer.getChildren().addAll(composeBox, endedBar);
+        HBox.setHgrow(composeBox, Priority.ALWAYS);
+        HBox.setHgrow(endedBar, Priority.ALWAYS);
         railBox.getStyleClass().add("rail");
         railBox.setAlignment(Pos.TOP_CENTER);
         railBox.setPadding(new Insets(16, 8, 16, 8));
@@ -178,8 +238,8 @@ public final class MainView {
         accountView.setManaged(false);
         memberView = new GroupMemberView(new GroupMemberActions() {
             @Override
-            public void back() {
-                showThread();
+            public void invite() {
+                actions.showInvite(selectedGroup);
             }
 
             @Override
@@ -236,7 +296,10 @@ public final class MainView {
         VBox left = new VBox(columns, userBar);
         left.setFillWidth(true);
         VBox.setVgrow(columns, Priority.ALWAYS);
-        StackPane right = new StackPane(thread, accountView, memberView);
+        HBox chatRow = new HBox(thread, memberView);
+        chatRow.setFillHeight(true);
+        HBox.setHgrow(thread, Priority.ALWAYS);
+        StackPane right = new StackPane(chatRow, accountView);
         right.getStyleClass().add("column");
         HBox.setHgrow(right, Priority.ALWAYS);
         HBox body = new HBox(left, right);
@@ -533,7 +596,7 @@ public final class MainView {
             person.unread = 0;
             ChatRecord last = lastRecord();
             if (last != null) {
-                person.preview = ChatTexts.preview(last.kind(), last.body(), last.filename());
+                person.preview = ChatTexts.preview(last.kind(), last.body(), last.filename(), self.equals(last.from()));
                 person.time = last.time();
             }
         }
@@ -615,12 +678,20 @@ public final class MainView {
 
     public void setOnline(String username, boolean online) {
         Person person = people.get(username);
-        if (person == null) {
-            return;
+        if (person != null) {
+            person.online = online;
         }
-        person.online = online;
+        boolean membersChanged = false;
+        for (Room room : rooms.values()) {
+            if (room.setOnline(username, online)) {
+                membersChanged = true;
+            }
+        }
         renderLists();
         renderHeader();
+        if (membersChanged && membersOpen) {
+            refreshMembers();
+        }
     }
 
     public void noteRelation(String username, String color, boolean online, boolean friend, boolean outgoing) {
@@ -700,6 +771,7 @@ public final class MainView {
         thread.setManaged(false);
         memberView.setVisible(false);
         memberView.setManaged(false);
+        membersButton.getStyleClass().remove("selected");
         accountView.setVisible(true);
         accountView.setManaged(true);
     }
@@ -711,13 +783,23 @@ public final class MainView {
         }
         membersOpen = true;
         accountOpen = false;
-        memberView.show(room.toView(), self);
-        thread.setVisible(false);
-        thread.setManaged(false);
         accountView.setVisible(false);
         accountView.setManaged(false);
+        thread.setVisible(true);
+        thread.setManaged(true);
+        memberView.show(room.toView(), self);
         memberView.setVisible(true);
         memberView.setManaged(true);
+        if (!membersButton.getStyleClass().contains("selected")) {
+            membersButton.getStyleClass().add("selected");
+        }
+    }
+
+    private void closeMembers() {
+        membersOpen = false;
+        memberView.setVisible(false);
+        memberView.setManaged(false);
+        membersButton.getStyleClass().remove("selected");
     }
 
     private void refreshMembers() {
@@ -734,8 +816,7 @@ public final class MainView {
         membersOpen = false;
         accountView.setVisible(false);
         accountView.setManaged(false);
-        memberView.setVisible(false);
-        memberView.setManaged(false);
+        closeMembers();
         thread.setVisible(true);
         thread.setManaged(true);
     }
@@ -750,7 +831,7 @@ public final class MainView {
     private void place(ChatRecord record, boolean undelivered, boolean countUnread) {
         String peer = peerOf(record);
         Person person = person(people, peer);
-        person.preview = ChatTexts.preview(record.kind(), record.body(), record.filename());
+        person.preview = ChatTexts.preview(record.kind(), record.body(), record.filename(), self.equals(record.from()));
         if (record.time() > 0) {
             person.time = record.time();
         }
@@ -844,7 +925,8 @@ public final class MainView {
         threadCenter.getChildren().addAll(scroll, empty);
         Region headerGap = new Region();
         HBox.setHgrow(headerGap, Priority.ALWAYS);
-        HBox header = new HBox(8, headerName, headerStatus, headerGap, inviteButton, membersButton);
+        lockSlot(headerFaces);
+        HBox header = new HBox(8, headerFaces, headerName, headerStatus, headerGap, membersButton);
         header.setAlignment(Pos.CENTER_LEFT);
         header.setPadding(new Insets(12, 16, 12, 16));
         header.getStyleClass().add("thread-header");
@@ -961,20 +1043,26 @@ public final class MainView {
         headerName.setManaged(show);
         headerStatus.setVisible(show);
         headerStatus.setManaged(show);
+        headerFaces.setVisible(show);
+        headerFaces.setManaged(show);
+        headerFaces.getChildren().clear();
         empty.setVisible(!show);
-        boolean canInvite = group && !room.disbanded && ("owner".equals(room.role) || "admin".equals(room.role));
-        inviteButton.setVisible(canInvite);
-        inviteButton.setManaged(canInvite);
         membersButton.setVisible(group);
         membersButton.setManaged(group);
         if (!show) {
             return;
         }
         if (group) {
+            HBox row = faceRow(room);
+            hug(row);
+            headerFaces.getChildren().add(row);
             headerName.setText(room.name);
             headerStatus.setText(room.disbanded ? "已解散" : "");
             return;
         }
+        Portrait portrait = new Portrait(person.username, person.color, person.avatar, FACE_HEIGHT);
+        portrait.setOnline(person.online);
+        headerFaces.getChildren().add(portrait);
         headerName.setText(person.username);
         headerStatus.setText(person.online ? "在线" : "离线");
     }
@@ -987,19 +1075,39 @@ public final class MainView {
         boolean live = group && !room.disbanded;
         composer.setVisible(personChat || group);
         composer.setManaged(personChat || group);
+        boolean composing = personChat || live;
+        composeBox.setVisible(composing);
+        composeBox.setManaged(composing);
         fileButton.setVisible(personChat);
         fileButton.setManaged(personChat);
-        fileButton.setText(selected.equals(waitingPeer) ? "取消" : "文件");
-        input.setVisible(personChat || live);
-        input.setManaged(personChat || live);
-        deleteGroup.setVisible(group && room.disbanded);
-        deleteGroup.setManaged(group && room.disbanded);
+        boolean waiting = personChat && selected.equals(waitingPeer);
+        fileButton.setGraphic(toolIcon(waiting ? CLOSE_ICON : FOLDER_ICON));
+        fileButton.setAccessibleText(waiting ? "取消" : "文件");
+        boolean ended = group && room.disbanded;
+        endedBar.setVisible(ended);
+        endedBar.setManaged(ended);
+        composer.setAlignment(ended ? Pos.CENTER : Pos.CENTER_LEFT);
+        refreshSend();
+    }
+
+    private void refreshSend() {
+        boolean ready = input.getText() != null && !input.getText().trim().isEmpty();
+        if (ready) {
+            if (!send.getStyleClass().contains("primary")) {
+                send.getStyleClass().add("primary");
+            }
+        } else {
+            send.getStyleClass().remove("primary");
+        }
     }
 
     private void renderMessages(boolean stick) {
         messageBox.getChildren().clear();
         if (!selectedGroup.isEmpty()) {
             for (GroupLine line : groupItems) {
+                if ("system".equals(line.kind()) && "群已解散".equals(line.body())) {
+                    continue;
+                }
                 messageBox.getChildren().add(groupLine(line));
             }
         } else {
@@ -1054,7 +1162,7 @@ public final class MainView {
             Label name = new Label(record.filename());
             name.getStyleClass().add("file-name");
             name.setWrapText(true);
-            Label sub = new Label(item.undelivered ? "未送达" : ChatTexts.fileLine(record.fileStatus(), record.length()));
+            Label sub = new Label(item.undelivered ? "未送达" : ChatTexts.fileLine(record.fileStatus(), record.length(), mine));
             sub.getStyleClass().add("file-sub");
             StackPane art = new StackPane();
             art.getStyleClass().add("file-art");
@@ -1063,9 +1171,16 @@ public final class MainView {
             ext.getStyleClass().add("file-ext");
             art.getChildren().add(ext);
             box.getChildren().addAll(name, sub, art);
+            if (!mine && "waiting".equals(record.fileStatus()) && !item.undelivered) {
+                name.setMouseTransparent(true);
+                sub.setMouseTransparent(true);
+                art.setMouseTransparent(true);
+                box.setCursor(Cursor.HAND);
+                box.setOnMouseClicked(event -> actions.receiveFile(record.from(), record.filename(), record.length()));
+            }
             return box;
         }
-        Label text = new Label(record.body());
+        Label text = new Label(ChatTexts.cardBody(record.kind(), record.body(), mine));
         text.setWrapText(true);
         text.getStyleClass().add("bubble-text");
         box.getChildren().add(text);
@@ -1236,16 +1351,19 @@ public final class MainView {
         Label name = new Label(person.username);
         name.getStyleClass().add("row-name");
         name.setTextOverrun(OverrunStyle.ELLIPSIS);
+        name.setMinWidth(0);
         name.setMaxWidth(150);
         Label preview = new Label(person.preview);
         preview.getStyleClass().add("row-preview");
         preview.setTextOverrun(OverrunStyle.ELLIPSIS);
+        preview.setMinWidth(0);
         preview.setMaxWidth(160);
         Label time = new Label(TimeText.list(person.time));
         time.getStyleClass().add("row-time");
         VBox text = new VBox(2, name, preview);
+        text.setMinWidth(0);
         HBox.setHgrow(text, Priority.ALWAYS);
-        HBox graphic = new HBox(8, portrait, text, time);
+        HBox graphic = new HBox(8, faceSlot(portrait), text, time);
         graphic.setAlignment(Pos.CENTER_LEFT);
         return rowButton(person.username, graphic);
     }
@@ -1254,14 +1372,17 @@ public final class MainView {
         Label name = new Label(room.name);
         name.getStyleClass().add("row-name");
         name.setTextOverrun(OverrunStyle.ELLIPSIS);
+        name.setMinWidth(0);
         name.setMaxWidth(150);
         Label preview = new Label(room.preview);
         preview.getStyleClass().add("row-preview");
         preview.setTextOverrun(OverrunStyle.ELLIPSIS);
+        preview.setMinWidth(0);
         preview.setMaxWidth(160);
         Label time = new Label(TimeText.list(room.time));
         time.getStyleClass().add("row-time");
         VBox text = new VBox(2, name, preview);
+        text.setMinWidth(0);
         HBox.setHgrow(text, Priority.ALWAYS);
         HBox graphic = new HBox(8, faces(room), text, time);
         graphic.setAlignment(Pos.CENTER_LEFT);
@@ -1278,37 +1399,76 @@ public final class MainView {
     }
 
     private StackPane faces(Room room) {
+        HBox row = faceRow(room);
+        hug(row);
+        StackPane cluster = new StackPane(row);
+        hug(cluster);
+        if (room.unread > 0) {
+            Label badge = new Label(room.unread > 99 ? "99+" : Integer.toString(room.unread));
+            badge.getStyleClass().add("count-badge");
+            StackPane.setAlignment(badge, Pos.TOP_RIGHT);
+            cluster.getChildren().add(badge);
+        }
+        return faceSlot(cluster);
+    }
+
+    private HBox faceRow(Room room) {
         HBox row = new HBox();
-        row.setAlignment(Pos.CENTER_LEFT);
+        row.setAlignment(Pos.CENTER);
         List<GroupMember> members = room.members;
         int count = members.size();
-        int shown = Math.min(3, count);
-        double size = shown <= 1 ? 40 : 22;
+        int shown = count > 2 ? 2 : count;
+        double size = shown <= 1 ? FACE_HEIGHT : FACE_SIZE;
         for (int index = 0; index < shown; index++) {
             GroupMember member = members.get(index);
             Portrait portrait = new Portrait(member.username(), member.color(), member.avatar(), size);
             portrait.hideDot();
             if (index > 0) {
-                HBox.setMargin(portrait, new Insets(0, 0, 0, -8));
+                HBox.setMargin(portrait, new Insets(0, 0, 0, -FACE_OVERLAP));
             }
             row.getChildren().add(portrait);
         }
-        if (count > 3) {
-            Label more = new Label(Integer.toString(count));
-            more.getStyleClass().add("row-preview");
+        if (count > shown) {
+            StackPane more = moreFace(count - shown);
+            HBox.setMargin(more, new Insets(0, 0, 0, -FACE_OVERLAP));
             row.getChildren().add(more);
         }
-        StackPane stack = new StackPane(row);
-        stack.setMinSize(40, 40);
-        stack.setPrefSize(40, 40);
-        stack.setAlignment(Pos.CENTER_LEFT);
-        if (room.unread > 0) {
-            Label badge = new Label(room.unread > 99 ? "99+" : Integer.toString(room.unread));
-            badge.getStyleClass().add("count-badge");
-            StackPane.setAlignment(badge, Pos.TOP_RIGHT);
-            stack.getChildren().add(badge);
-        }
-        return stack;
+        return row;
+    }
+
+    private StackPane moreFace(int extra) {
+        Label text = new Label(extra > 99 ? "99+" : "+" + extra);
+        text.getStyleClass().add("face-more-text");
+        StackPane circle = new StackPane(text);
+        circle.getStyleClass().add("face-more");
+        circle.setMinSize(FACE_SIZE, FACE_SIZE);
+        circle.setPrefSize(FACE_SIZE, FACE_SIZE);
+        circle.setMaxSize(FACE_SIZE, FACE_SIZE);
+        return circle;
+    }
+
+    private StackPane faceSlot(Node content) {
+        StackPane slot = new StackPane(content);
+        slot.setMinSize(LIST_SLOT, FACE_HEIGHT);
+        slot.setPrefSize(LIST_SLOT, FACE_HEIGHT);
+        slot.setMaxSize(LIST_SLOT, FACE_HEIGHT);
+        slot.setAlignment(Pos.CENTER);
+        return slot;
+    }
+
+    private void lockSlot(StackPane slot) {
+        slot.setMinSize(FACE_SLOT, FACE_HEIGHT);
+        slot.setPrefSize(FACE_SLOT, FACE_HEIGHT);
+        slot.setMaxSize(FACE_SLOT, FACE_HEIGHT);
+        slot.setAlignment(Pos.CENTER);
+    }
+
+    private static void hug(Region node) {
+        double width = Math.max(node.prefWidth(-1), node.minWidth(-1));
+        double height = Math.max(node.prefHeight(-1), node.minHeight(-1));
+        node.setMinSize(width, height);
+        node.setPrefSize(width, height);
+        node.setMaxSize(width, height);
     }
 
     private Button contactRow(Person person, String subtitle) {
@@ -1322,7 +1482,7 @@ public final class MainView {
             sub.getStyleClass().add("row-preview");
             text.getChildren().add(sub);
         }
-        HBox graphic = new HBox(8, portrait, text);
+        HBox graphic = new HBox(8, faceSlot(portrait), text);
         graphic.setAlignment(Pos.CENTER_LEFT);
         return rowButton(person.username, graphic);
     }
@@ -1355,6 +1515,29 @@ public final class MainView {
         box.setMinSize(16, 16);
         box.setPrefSize(16, 16);
         box.setMaxSize(16, 16);
+        box.setMouseTransparent(true);
+        return box;
+    }
+
+    private static Region endedRule() {
+        Region line = new Region();
+        line.getStyleClass().add("ended-rule");
+        line.setMinWidth(0);
+        line.setMinHeight(1);
+        line.setPrefHeight(1);
+        line.setMaxHeight(1);
+        return line;
+    }
+
+    private static StackPane toolIcon(String content) {
+        SVGPath path = new SVGPath();
+        path.setContent(content);
+        path.getStyleClass().add("tool-icon");
+        path.setMouseTransparent(true);
+        StackPane box = new StackPane(path);
+        box.setMinSize(20, 20);
+        box.setPrefSize(20, 20);
+        box.setMaxSize(20, 20);
         box.setMouseTransparent(true);
         return box;
     }
@@ -1524,7 +1707,19 @@ public final class MainView {
             preview = group.preview();
             time = group.time();
             unread = group.unread();
-            members = List.copyOf(group.members());
+            members = new ArrayList<>(group.members());
+        }
+
+        private boolean setOnline(String username, boolean online) {
+            for (int i = 0; i < members.size(); i++) {
+                GroupMember member = members.get(i);
+                if (!username.equals(member.username()) || member.online() == online) {
+                    continue;
+                }
+                members.set(i, new GroupMember(member.username(), member.role(), online, member.color(), member.avatar()));
+                return true;
+            }
+            return false;
         }
 
         private GroupView toView() {
@@ -1602,6 +1797,8 @@ interface ShellActions {
     void sendFile(String to, File file, String id);
 
     void cancelFile(String to);
+
+    void receiveFile(String from, String filename, long length);
 
     void accept(String username);
 

@@ -65,7 +65,7 @@ public interface ClientListener {
 
     void onFileStatus(String id, String status, long time);
 
-    void onFileIncoming(String id, String from, String filename, long length, long time, AtomicBoolean valid);
+    void onFileIncoming(String id, String from, String filename, long length, long time, AtomicBoolean valid, boolean replay);
 
     void onFileCancel(String from);
 

@@ -452,7 +452,7 @@ public final class Database {
             String preview = "";
             long time = 0L;
             if (last != null) {
-                preview = ChatTexts.preview(last.kind(), last.body(), last.filename());
+                preview = ChatTexts.preview(last.kind(), last.body(), last.filename(), username.equals(last.from()));
                 time = last.time();
             }
             seeds.add(new SessionSeed(peer, colorOf(peer), preview, time, unreadCount(username, peer)));

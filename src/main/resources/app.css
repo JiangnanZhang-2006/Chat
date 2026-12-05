@@ -65,9 +65,17 @@
     -fx-background-color: -qq-button-hover;
 }
 
-.root .button.primary {
-    -fx-background-color: #2f6fed;
-    -fx-text-fill: #ffffff;
+.theme-black .button.primary,
+.theme-black .button.primary:hover {
+    -fx-background-color: #B59CFF;
+    -fx-text-fill: #18181B;
+    -fx-border-color: transparent;
+}
+
+.theme-light .button.primary,
+.theme-light .button.primary:hover {
+    -fx-background-color: #422AD5;
+    -fx-text-fill: #FFFFFF;
     -fx-border-color: transparent;
 }
 
@@ -178,7 +186,7 @@
     -fx-background-color: transparent;
     -fx-border-color: transparent;
     -fx-background-radius: 6;
-    -fx-padding: 8 10 8 10;
+    -fx-padding: 8 10 8 0;
 }
 
 .root .session-row:hover {
@@ -203,6 +211,91 @@
 
 .root .text-area .content {
     -fx-background-color: -qq-field;
+}
+
+.compose-box {
+    -fx-background-color: -qq-field;
+    -fx-background-radius: 8;
+    -fx-border-color: -qq-field-border;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+    -fx-padding: 8 10 8 10;
+}
+
+.root .text-area.compose-input,
+.root .text-area.compose-input:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+    -fx-padding: 2 2 0 2;
+    -fx-focus-color: transparent;
+    -fx-faint-focus-color: transparent;
+}
+
+.root .text-area.compose-input .content,
+.root .text-area.compose-input .scroll-pane,
+.root .text-area.compose-input .scroll-pane .viewport,
+.root .text-area.compose-input .scroll-pane .content {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+}
+
+.compose-tools {
+    -fx-padding: 6 0 0 0;
+    -fx-alignment: center-left;
+    -fx-spacing: 8;
+}
+
+.root .button.compose-tool,
+.root .button.compose-tool:hover,
+.root .button.compose-tool:focused {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-background-radius: 6;
+    -fx-padding: 0;
+    -fx-min-width: 28px;
+    -fx-min-height: 28px;
+    -fx-pref-width: 28px;
+    -fx-pref-height: 28px;
+    -fx-max-width: 28px;
+    -fx-max-height: 28px;
+}
+
+.compose-tool .tool-icon {
+    -fx-fill: transparent;
+    -fx-stroke: -qq-muted;
+    -fx-stroke-width: 1.6;
+    -fx-stroke-line-cap: round;
+    -fx-stroke-line-join: round;
+}
+
+.root .button.send,
+.root .button.send:hover,
+.root .button.send:focused {
+    -fx-background-color: -qq-file;
+    -fx-text-fill: -qq-muted;
+    -fx-border-color: transparent;
+    -fx-background-radius: 6;
+    -fx-padding: 6 16 6 16;
+    -fx-font-size: 14px;
+}
+
+.theme-black .button.send.primary,
+.theme-black .button.send.primary:hover,
+.theme-black .button.send.primary:focused {
+    -fx-background-color: #B59CFF;
+    -fx-text-fill: #18181B;
+    -fx-border-color: transparent;
+}
+
+.theme-light .button.send.primary,
+.theme-light .button.send.primary:hover,
+.theme-light .button.send.primary:focused {
+    -fx-background-color: #422AD5;
+    -fx-text-fill: #FFFFFF;
+    -fx-border-color: transparent;
 }
 
 .column {
@@ -247,6 +340,17 @@
     -fx-text-fill: -qq-muted;
     -fx-font-size: 16px;
     -fx-font-family: "Apple Symbols", "Segoe UI Symbol", "Noto Sans Symbols 2", "Noto Sans Symbols", sans-serif;
+}
+
+.face-more {
+    -fx-background-color: #909399;
+    -fx-background-radius: 11;
+}
+
+.face-more .label {
+    -fx-text-fill: #FFFFFF;
+    -fx-font-size: 10px;
+    -fx-padding: 0;
 }
 
 .thread-header {
@@ -481,4 +585,155 @@
     -fx-font-size: 12px;
     -fx-alignment: center;
     -fx-padding: 4 0 4 0;
+}
+
+.ended-rule {
+    -fx-background-color: -qq-muted;
+    -fx-min-width: 0;
+}
+
+.member-panel {
+    -fx-background-color: -qq-bar;
+    -fx-border-color: transparent transparent transparent -qq-line;
+    -fx-border-width: 0 0 0 1;
+}
+
+.root .thread-header .button.selected {
+    -fx-text-fill: -qq-rail-selected;
+    -fx-border-color: -qq-rail-selected;
+}
+
+.member-panel .label.member-person,
+.member-panel .label.member-name-value {
+    -fx-font-size: 12px;
+    -fx-alignment: center;
+}
+
+.member-panel .text-field.member-name-field,
+.member-panel .text-field.member-name-field:focused {
+    -fx-font-size: 12px;
+    -fx-padding: 0 4 0 4;
+    -fx-pref-height: 16px;
+    -fx-min-height: 16px;
+    -fx-max-height: 16px;
+    -fx-background-insets: 0;
+    -fx-background-radius: 3;
+    -fx-border-color: -qq-field-border;
+    -fx-border-width: 1;
+    -fx-border-insets: 0;
+    -fx-border-radius: 3;
+    -fx-focus-color: transparent;
+    -fx-faint-focus-color: transparent;
+    -fx-alignment: center-right;
+}
+
+.member-panel .label.member-role,
+.member-panel .label.member-caption,
+.member-panel .label.member-edit-icon {
+    -fx-font-size: 12px;
+    -fx-text-fill: -qq-muted;
+}
+
+.member-panel .label.member-caption {
+    -fx-wrap-text: false;
+}
+
+.member-name-row {
+    -fx-alignment: center-left;
+    -fx-padding: 8 0 8 0;
+    -fx-min-height: 33px;
+    -fx-pref-height: 33px;
+    -fx-max-height: 33px;
+    -fx-border-color: transparent transparent -qq-line transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.root .button.member-tool,
+.root .button.member-tool:hover {
+    -fx-background-color: transparent;
+    -fx-text-fill: -qq-muted;
+    -fx-border-color: -qq-muted;
+    -fx-border-style: dashed;
+    -fx-background-radius: 22;
+    -fx-border-radius: 22;
+    -fx-min-width: 44;
+    -fx-min-height: 44;
+    -fx-pref-width: 44;
+    -fx-pref-height: 44;
+    -fx-max-width: 44;
+    -fx-max-height: 44;
+    -fx-padding: 0;
+    -fx-label-padding: 0;
+    -fx-alignment: center;
+    -fx-content-display: graphic-only;
+}
+
+.root .button.member-tool.selected,
+.root .button.member-tool.selected:hover {
+    -fx-text-fill: -qq-rail-selected;
+    -fx-border-color: -qq-rail-selected;
+}
+
+.member-tool .member-tool-mark {
+    -fx-background-color: -qq-muted;
+    -fx-background-radius: 0;
+}
+
+.root .button.member-tool.selected .member-tool-mark {
+    -fx-background-color: -qq-rail-selected;
+}
+
+.root .button.member-minus,
+.root .button.member-minus:hover {
+    -fx-background-color: #8F8F8F;
+    -fx-text-fill: #FFFFFF;
+    -fx-background-radius: 8;
+    -fx-border-color: transparent;
+    -fx-border-radius: 8;
+    -fx-padding: 0;
+    -fx-font-size: 12px;
+    -fx-min-width: 16;
+    -fx-min-height: 16;
+    -fx-pref-width: 16;
+    -fx-pref-height: 16;
+    -fx-max-width: 16;
+    -fx-max-height: 16;
+}
+
+.root .button.member-menu,
+.root .button.member-menu:hover {
+    -fx-background-color: -qq-button;
+    -fx-text-fill: -qq-text;
+    -fx-border-color: -qq-line;
+    -fx-font-size: 12px;
+    -fx-padding: 4 8 4 8;
+}
+
+.root .button.member-danger,
+.root .button.member-danger:hover {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-text-fill: #FA5151;
+}
+
+.root .button.confirm-action,
+.root .button.confirm-action:hover {
+    -fx-background-color: -qq-button;
+    -fx-background-radius: 6;
+    -fx-border-color: -qq-line;
+    -fx-border-radius: 6;
+    -fx-text-fill: #FA5151;
+}
+
+.root .button.confirm-action:hover {
+    -fx-background-color: -qq-button-hover;
+}
+
+.root .button.member-ended,
+.root .button.member-ended:hover,
+.root .button.member-ended:disabled {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-text-fill: -qq-muted;
+    -fx-opacity: 1;
 }
