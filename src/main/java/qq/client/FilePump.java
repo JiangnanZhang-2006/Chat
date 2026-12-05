@@ -38,6 +38,7 @@ public final class FilePump {
 
     public static void receive(String host, String username, String transferId, Path target, long length) {
         Socket socket = null;
+        boolean created = false;
         boolean complete = false;
         try {
             socket = open(host);
@@ -49,16 +50,18 @@ public final class FilePump {
             try (InputStream input = socket.getInputStream();
                  OutputStream fileOut = Files.newOutputStream(
                          target,
-                         StandardOpenOption.CREATE,
-                         StandardOpenOption.TRUNCATE_EXISTING,
+                         StandardOpenOption.CREATE_NEW,
                          StandardOpenOption.WRITE)) {
+                created = true;
                 complete = copyExact(input, fileOut, length);
             }
             if (!complete) {
                 Files.deleteIfExists(target);
             }
         } catch (IOException ignored) {
-            deleteQuiet(target);
+            if (created) {
+                deleteQuiet(target);
+            }
         } finally {
             close(socket);
         }

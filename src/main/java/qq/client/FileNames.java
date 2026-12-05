@@ -1,5 +1,6 @@
 package qq.client;
 
+import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 
@@ -25,5 +26,25 @@ public final class FileNames {
             return "";
         }
         return text;
+    }
+
+    public static Path unused(Path directory, String filename) {
+        Path direct = directory.resolve(filename);
+        if (!Files.exists(direct)) {
+            return direct;
+        }
+        String stem = filename;
+        String ext = "";
+        int dot = filename.lastIndexOf('.');
+        if (dot > 0) {
+            stem = filename.substring(0, dot);
+            ext = filename.substring(dot);
+        }
+        for (int number = 1; ; number++) {
+            Path candidate = directory.resolve(stem + " (" + number + ")" + ext);
+            if (!Files.exists(candidate)) {
+                return candidate;
+            }
+        }
     }
 }

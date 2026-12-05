@@ -368,7 +368,7 @@ public final class ClientSession {
         if (save == null || username.isEmpty() || targetHost.isEmpty()) {
             return;
         }
-        Path path = save.directory().toPath().resolve(save.filename());
+        Path path = FileNames.unused(save.directory().toPath(), save.filename());
         Thread thread = new Thread(
                 () -> FilePump.receive(targetHost, username, transferId, path, length),
                 "qq-file-recv");
