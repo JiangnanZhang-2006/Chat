@@ -7,6 +7,9 @@ import qq.client.ClientListener;
 import qq.client.ClientSession;
 import qq.protocol.Avatar;
 import qq.protocol.ChatRecord;
+import qq.protocol.ChatTexts;
+import qq.protocol.GroupLine;
+import qq.protocol.GroupView;
 import qq.protocol.PersonView;
 import qq.protocol.SessionView;
 
@@ -28,6 +31,12 @@ public final class ClientUi implements ClientListener, ShellActions {
     private Stage loginStage;
     private Stage mainStage;
     private AddFriendWindow addWindow;
+    private CreateGroupWindow createWindow;
+    private InviteGroupWindow inviteWindow;
+    private ReadersWindow readersWindow;
+    private boolean pendingCreate;
+    private String pendingJoin = "";
+    private String inviteGroupId = "";
     private String lookupQuery = "";
     private String lookupUser = "";
     private Avatar lookupAvatar = Avatar.NONE;
@@ -69,10 +78,12 @@ public final class ClientUi implements ClientListener, ShellActions {
 
     @Override
     public void onSnapshot(boolean login, String selfName, String color, Avatar avatar, List<PersonView> friends,
-                           List<PersonView> requests, List<PersonView> outgoing, List<SessionView> sessions) {
+                           List<PersonView> requests, List<PersonView> outgoing, List<SessionView> sessions,
+                           List<GroupView> groups) {
         if (login) {
             ensureMain(selfName, color);
             mainView.apply(color, avatar, friends, requests, outgoing, sessions);
+            mainView.applyGroups(groups);
             mainReady = true;
             mainStage.show();
             mainStage.toFront();
@@ -85,7 +96,97 @@ public final class ClientUi implements ClientListener, ShellActions {
         }
         if (mainView != null) {
             mainView.apply(color, avatar, friends, requests, outgoing, sessions);
+            mainView.applyGroups(groups);
         }
+    }
+
+    @Override
+    public void onGroup(GroupView group) {
+        if (mainView == null || group == null) {
+            return;
+        }
+        boolean fresh = mainView.putGroup(group);
+        if (pendingCreate && fresh) {
+            pendingCreate = false;
+            mainView.openGroup(group.id());
+            return;
+        }
+        if (group.id().equals(pendingJoin)) {
+            pendingJoin = "";
+            mainView.openGroup(group.id());
+        }
+    }
+
+    @Override
+    public void onGroupGone(String groupId) {
+        if (mainView != null) {
+            mainView.dropGroup(groupId);
+        }
+    }
+
+    @Override
+    public void onGroupLines(String groupId, List<GroupLine> lines, boolean history) {
+        if (mainView == null) {
+            return;
+        }
+        if (history) {
+            mainView.showGroupHistory(groupId, lines);
+            return;
+        }
+        if (mainView.appendGroupLines(groupId, lines)) {
+            session.openGroup(groupId);
+        }
+    }
+
+    @Override
+    public void onGroupReceipt(String groupId, String messageId, int unread) {
+        if (mainView != null) {
+            mainView.groupReceipt(groupId, messageId, unread);
+        }
+    }
+
+    @Override
+    public void onGroupReaders(String messageId, List<String> read, List<String> unread) {
+        if (mainStage == null || mainView == null) {
+            return;
+        }
+        if (readersWindow == null) {
+            readersWindow = new ReadersWindow(mainStage);
+        }
+        readersWindow.show(messageId, read, unread, !mainView.groupDisbanded(mainView.openGroupId()), () -> session.ding(messageId));
+    }
+
+    @Override
+    public void onGroupDing(String messageId, int count) {
+        if (readersWindow != null) {
+            readersWindow.reminded(messageId, count);
+        }
+    }
+
+    @Override
+    public void onDirectCard(ChatRecord card) {
+        if (mainView == null || card == null) {
+            return;
+        }
+        if ("group_reply".equals(card.kind())) {
+            String status = ChatTexts.ACCEPTED.equals(card.body()) ? "accepted" : "rejected";
+            mainView.noteGroupCard(card.filename(), status);
+        }
+        if (session.selfName().equals(card.from())) {
+            mainView.appendLocal(card);
+            return;
+        }
+        mainView.incoming(card);
+    }
+
+    @Override
+    public void onGroupFail(String message) {
+        pendingCreate = false;
+        pendingJoin = "";
+        if (readersWindow != null) {
+            readersWindow.dingFailed();
+        }
+        Alerts.show(message);
     }
 
     @Override
@@ -294,9 +395,7 @@ public final class ClientUi implements ClientListener, ShellActions {
 
     @Override
     public void onDisconnected() {
-        if (addWindow != null) {
-            addWindow.close();
-        }
+        closePopups();
         if (leaving) {
             return;
         }
@@ -338,6 +437,10 @@ public final class ClientUi implements ClientListener, ShellActions {
             return;
         }
         session.refresh(mainView.selected());
+        String groupId = mainView.openGroupId();
+        if (!groupId.isEmpty()) {
+            session.loadGroup(groupId);
+        }
     }
 
     @Override
@@ -346,6 +449,93 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     @Override
+    public void showCreateGroup() {
+        if (mainStage == null) {
+            return;
+        }
+        if (createWindow == null) {
+            createWindow = new CreateGroupWindow(mainStage, this::createGroup);
+        }
+        createWindow.show();
+    }
+
+    public void showInvite(String groupId) {
+        if (mainStage == null || mainView == null || groupId == null || groupId.isEmpty()) {
+            return;
+        }
+        if (inviteWindow == null) {
+            inviteWindow = new InviteGroupWindow(mainStage, username -> session.inviteGroup(inviteGroupId, username));
+        }
+        inviteGroupId = groupId;
+        inviteWindow.show(mainView.friendNames());
+    }
+
+    public void loadGroup(String groupId) {
+        session.loadGroup(groupId);
+    }
+
+    public void sendGroup(String groupId, String text, String id) {
+        session.sendGroup(groupId, text, id);
+    }
+
+    public void renameGroup(String groupId, String name) {
+        String trimmed = name == null ? "" : name.trim();
+        if (trimmed.isEmpty()) {
+            return;
+        }
+        if (trimmed.codePointCount(0, trimmed.length()) > 32) {
+            Alerts.show("群名不能超过32字");
+            return;
+        }
+        session.renameGroup(groupId, trimmed);
+    }
+
+    public void acceptGroup(String groupId) {
+        pendingJoin = groupId == null ? "" : groupId;
+        session.acceptGroup(groupId);
+    }
+
+    public void rejectGroup(String groupId) {
+        session.rejectGroup(groupId);
+    }
+
+    public void leaveGroup(String groupId) {
+        session.leaveGroup(groupId);
+    }
+
+    public void kickGroup(String groupId, String username) {
+        session.kickGroup(groupId, username);
+    }
+
+    public void adminGroup(String groupId, String username, boolean admin) {
+        session.adminGroup(groupId, username, admin);
+    }
+
+    public void disbandGroup(String groupId) {
+        session.disbandGroup(groupId);
+    }
+
+    public void hideGroup(String groupId) {
+        session.hideGroup(groupId);
+    }
+
+    public void showReaders(String messageId) {
+        session.readers(messageId);
+    }
+
+    private void createGroup(String name) {
+        String trimmed = name == null ? "" : name.trim();
+        if (trimmed.isEmpty()) {
+            return;
+        }
+        if (trimmed.codePointCount(0, trimmed.length()) > 32) {
+            Alerts.show("群名不能超过32字");
+            return;
+        }
+        pendingCreate = true;
+        session.createGroup(trimmed);
+    }
+
     public void showAddFriend() {
         if (mainStage == null) {
             return;
@@ -532,13 +722,26 @@ public final class ClientUi implements ClientListener, ShellActions {
             prompt.close();
         }
         savePrompts.clear();
-        if (addWindow != null) {
-            addWindow.close();
-        }
+        closePopups();
         closeStage(registerStage);
         closeStage(loginStage);
         closeStage(mainStage);
         closeStage(homeStage);
+    }
+
+    private void closePopups() {
+        if (addWindow != null) {
+            addWindow.close();
+        }
+        if (createWindow != null) {
+            createWindow.close();
+        }
+        if (inviteWindow != null) {
+            inviteWindow.close();
+        }
+        if (readersWindow != null) {
+            readersWindow.close();
+        }
     }
 
     private Window activeWindow() {

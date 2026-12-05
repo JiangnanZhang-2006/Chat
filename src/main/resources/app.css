@@ -223,6 +223,14 @@
     -fx-max-width: 1;
 }
 
+.list-split {
+    -fx-background-color: -qq-rail-selected;
+    -fx-min-height: 1;
+    -fx-pref-height: 1;
+    -fx-max-height: 1;
+    -fx-max-width: infinity;
+}
+
 .user-bar {
     -fx-background-color: -qq-bar;
     -fx-border-color: -qq-line transparent transparent transparent;
@@ -447,4 +455,30 @@
 .theme-swatch.picked {
     -fx-border-color: -qq-accent;
     -fx-border-width: 2;
+}
+
+.root .button.group-start,
+.root .button.group-start:hover {
+    -fx-background-color: transparent;
+    -fx-text-fill: -qq-text;
+    -fx-border-color: -qq-line;
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+    -fx-pref-height: 36;
+}
+
+.root .button.read-link,
+.root .button.read-link:hover {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-text-fill: -qq-muted;
+    -fx-padding: 0 0 0 0;
+    -fx-font-size: 12px;
+}
+
+.system-line {
+    -fx-text-fill: -qq-muted;
+    -fx-font-size: 12px;
+    -fx-alignment: center;
+    -fx-padding: 4 0 4 0;
 }

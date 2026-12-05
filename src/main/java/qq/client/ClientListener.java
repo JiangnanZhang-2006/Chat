@@ -2,6 +2,8 @@ package qq.client;
 
 import qq.protocol.Avatar;
 import qq.protocol.ChatRecord;
+import qq.protocol.GroupLine;
+import qq.protocol.GroupView;
 import qq.protocol.PersonView;
 import qq.protocol.SessionView;
 
@@ -16,7 +18,24 @@ public interface ClientListener {
     void onFailed(String message);
 
     void onSnapshot(boolean login, String selfName, String color, Avatar avatar, List<PersonView> friends,
-                    List<PersonView> requests, List<PersonView> outgoing, List<SessionView> sessions);
+                    List<PersonView> requests, List<PersonView> outgoing, List<SessionView> sessions,
+                    List<GroupView> groups);
+
+    void onGroup(GroupView group);
+
+    void onGroupGone(String groupId);
+
+    void onGroupLines(String groupId, List<GroupLine> lines, boolean history);
+
+    void onGroupReceipt(String groupId, String messageId, int unread);
+
+    void onGroupReaders(String messageId, List<String> read, List<String> unread);
+
+    void onGroupDing(String messageId, int count);
+
+    void onDirectCard(ChatRecord card);
+
+    void onGroupFail(String message);
 
     void onHistory(String username, List<ChatRecord> messages);
 

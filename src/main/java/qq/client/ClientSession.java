@@ -150,6 +150,67 @@ public final class ClientSession {
         worker(() -> send(Msg.of("file_accept").put("from", from)));
     }
 
+    public void createGroup(String name) {
+        worker(() -> send(Msg.of("group_create").put("name", name)));
+    }
+
+    public void renameGroup(String groupId, String name) {
+        worker(() -> send(Msg.of("group_rename").put("groupId", groupId).put("name", name)));
+    }
+
+    public void inviteGroup(String groupId, String username) {
+        worker(() -> send(Msg.of("group_invite").put("groupId", groupId).put("username", username)));
+    }
+
+    public void acceptGroup(String groupId) {
+        worker(() -> send(Msg.of("group_accept").put("groupId", groupId)));
+    }
+
+    public void rejectGroup(String groupId) {
+        worker(() -> send(Msg.of("group_reject").put("groupId", groupId)));
+    }
+
+    public void leaveGroup(String groupId) {
+        worker(() -> send(Msg.of("group_leave").put("groupId", groupId)));
+    }
+
+    public void kickGroup(String groupId, String username) {
+        worker(() -> send(Msg.of("group_kick").put("groupId", groupId).put("username", username)));
+    }
+
+    public void adminGroup(String groupId, String username, boolean admin) {
+        worker(() -> send(Msg.of("group_admin").put("groupId", groupId).put("username", username).put("admin", admin)));
+    }
+
+    public void disbandGroup(String groupId) {
+        worker(() -> send(Msg.of("group_disband").put("groupId", groupId)));
+    }
+
+    public void hideGroup(String groupId) {
+        worker(() -> send(Msg.of("group_hide").put("groupId", groupId)));
+    }
+
+    public void sendGroup(String groupId, String text, String id) {
+        worker(() -> send(Msg.of("group_text").put("groupId", groupId).put("text", text).put("id", id)));
+    }
+
+    public void openGroup(String groupId) {
+        worker(() -> send(Msg.of("group_open").put("groupId", groupId)));
+    }
+
+    public void loadGroup(String groupId) {
+        worker(() -> send(Msg.of("group_open").put("groupId", groupId)));
+        worker(() -> send(Msg.of("group_history").put("groupId", groupId)));
+    }
+
+    public void readers(String messageId) {
+        worker(() -> send(Msg.of("group_readers").put("id", messageId)));
+    }
+
+    public void ding(String messageId) {
+        worker(() -> send(Msg.of("group_ding").put("id", messageId)));
+    }
+
     public void close() {
         closed = true;
         io.shutdownNow();
@@ -339,6 +400,23 @@ public final class ClientSession {
             case "password_result" -> listener.onPasswordResult(msg.bool("ok"), msg.str("message"));
             case "avatar_result" -> listener.onAvatarResult(msg.bool("ok"), msg.str("message"), avatar(msg));
             case "avatar" -> listener.onAvatar(msg.str("username"), avatar(msg));
+            case "group_state" -> {
+                if (msg.group() != null) {
+                    listener.onGroup(msg.group());
+                }
+            }
+            case "group_gone" -> listener.onGroupGone(msg.str("groupId"));
+            case "group_line" -> listener.onGroupLines(msg.str("groupId"), msg.lines(), false);
+            case "group_history_result" -> listener.onGroupLines(msg.str("groupId"), msg.lines(), true);
+            case "group_receipt" -> listener.onGroupReceipt(msg.str("groupId"), msg.str("id"), (int) msg.lng("unread"));
+            case "group_readers_result" -> listener.onGroupReaders(msg.str("id"), msg.names("read"), msg.names("unread"));
+            case "group_ding_result" -> listener.onGroupDing(msg.str("id"), (int) msg.lng("count"));
+            case "direct_card" -> {
+                if (msg.card() != null) {
+                    listener.onDirectCard(msg.card());
+                }
+            }
+            case "group_fail" -> listener.onGroupFail(msg.str("message"));
             default -> {
                 return;
             }
@@ -367,7 +445,7 @@ public final class ClientSession {
 
     private void deliverSnapshot(boolean login, Msg msg) {
         listener.onSnapshot(login, self, msg.str("color"), avatar(msg), msg.friends(), msg.people("requests"),
-                msg.people("outgoing"), msg.sessions());
+                msg.people("outgoing"), msg.sessions(), msg.groups());
     }
 
     private static Avatar avatar(Msg msg) {
