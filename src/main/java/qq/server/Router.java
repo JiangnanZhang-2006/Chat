@@ -16,6 +16,7 @@ import java.net.Socket;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -424,8 +425,11 @@ final class Router {
 
     private void broadcast(String username, boolean onlineNow) {
         try {
+            Set<String> peers = new LinkedHashSet<>(database.peers(username));
+            peers.addAll(groups.companions(username));
+            peers.remove(username);
             Msg presence = Msg.of("presence").put("username", username).put("online", onlineNow);
-            for (String peer : database.peers(username)) {
+            for (String peer : peers) {
                 online.send(peer, presence);
             }
         } catch (SQLException ex) {

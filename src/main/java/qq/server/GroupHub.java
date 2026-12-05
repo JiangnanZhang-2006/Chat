@@ -29,6 +29,10 @@ final class GroupHub {
         this.online = online;
     }
 
+    List<String> companions(String username) throws SQLException {
+        return groups.companions(username);
+    }
+
     void handle(Session session, Msg msg) throws SQLException, IOException {
         switch (msg.type()) {
             case "group_create" -> create(session, msg.str("name"));

@@ -117,6 +117,25 @@ public final class GroupDatabase {
         }
     }
 
+    public List<String> companions(String username) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT DISTINCT other.username FROM group_member mine "
+                             + "JOIN group_member other ON other.group_id = mine.group_id "
+                             + "WHERE mine.username = ? AND mine.left_ms IS NULL AND mine.hidden = 0 "
+                             + "AND other.left_ms IS NULL AND other.hidden = 0 AND other.username <> ?")) {
+            statement.setString(1, username);
+            statement.setString(2, username);
+            try (ResultSet rs = statement.executeQuery()) {
+                List<String> names = new ArrayList<>();
+                while (rs.next()) {
+                    names.add(rs.getString("username"));
+                }
+                return names;
+            }
+        }
+    }
+
     public List<String> visibleGroups(String username) throws SQLException {
         try (Connection connection = database.connect();
              PreparedStatement statement = connection.prepareStatement(
