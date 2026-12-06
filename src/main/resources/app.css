@@ -433,6 +433,61 @@
     -fx-text-fill: -qq-accent;
 }
 
+.root .text-area.bubble-text,
+.root .text-area.bubble-text:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+    -fx-padding: 0;
+    -fx-font-size: 14px;
+    -fx-focus-color: transparent;
+    -fx-faint-focus-color: transparent;
+}
+
+.theme-black .text-area.bubble-text {
+    -fx-highlight-fill: rgba(181, 156, 255, 0.45);
+    -fx-highlight-text-fill: #F2F2F2;
+}
+
+.theme-light .text-area.bubble-text {
+    -fx-highlight-fill: rgba(66, 42, 213, 0.28);
+    -fx-highlight-text-fill: #18181B;
+}
+
+.root .text-area.bubble-text .content,
+.root .text-area.bubble-text:focused .content,
+.root .text-area.bubble-text .scroll-pane,
+.root .text-area.bubble-text .scroll-pane .viewport,
+.root .text-area.bubble-text .scroll-pane .content,
+.root .text-area.bubble-text .scroll-pane > .corner {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.root .text-area.bubble-text .scroll-pane {
+    -fx-hbar-policy: never;
+    -fx-vbar-policy: never;
+}
+
+.root .text-area.bubble-text .scroll-bar {
+    -fx-opacity: 0;
+    -fx-pref-width: 0;
+    -fx-pref-height: 0;
+    -fx-max-width: 0;
+    -fx-max-height: 0;
+}
+
+.root .text-area.bubble-text .text {
+    -fx-fill: -qq-text;
+}
+
+.root .bubble-mine .text-area.bubble-text .text {
+    -fx-fill: -qq-accent;
+}
+
 .root .file-ext {
     -fx-font-size: 15px;
 }

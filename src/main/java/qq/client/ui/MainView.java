@@ -12,8 +12,12 @@ import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseButton;
+import javafx.scene.input.ScrollEvent;
+import javafx.scene.text.Font;
+import javafx.scene.text.Text;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -37,6 +41,7 @@ import qq.protocol.SessionView;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.function.Supplier;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -1187,6 +1192,12 @@ public final class MainView {
             armMenu(box, record.filename());
             return box;
         }
+        if ("text".equals(record.kind())) {
+            TextArea text = selectable(ChatTexts.cardBody(record.kind(), record.body(), mine));
+            box.getChildren().add(text);
+            armMenu(box, () -> copyRange(text));
+            return box;
+        }
         Label text = new Label(ChatTexts.cardBody(record.kind(), record.body(), mine));
         text.setWrapText(true);
         text.getStyleClass().add("bubble-text");
@@ -1207,17 +1218,94 @@ public final class MainView {
             reject.setOnAction(event -> answerInvite(record, false));
             box.getChildren().add(new HBox(8, accept, reject));
         }
-        if ("text".equals(record.kind())) {
-            armMenu(box, text.getText());
-        }
         return box;
     }
 
-    private void armMenu(Node bubble, String text) {
-        bubble.setOnContextMenuRequested(event -> {
-            messageMenu.show(bubble, event.getScreenX(), event.getScreenY(), text);
+    private TextArea selectable(String body) {
+        TextArea area = new TextArea(body == null ? "" : body);
+        area.setEditable(false);
+        area.setWrapText(true);
+        area.setFocusTraversable(false);
+        area.setPrefRowCount(1);
+        area.setMinWidth(0);
+        area.setMaxWidth(Double.MAX_VALUE);
+        area.getStyleClass().add("bubble-text");
+        Runnable fit = () -> fitBubbleText(area);
+        area.widthProperty().addListener((obs, previous, value) -> fit.run());
+        area.fontProperty().addListener((obs, previous, value) -> fit.run());
+        area.skinProperty().addListener((obs, previous, value) -> fit.run());
+        area.focusedProperty().addListener((obs, previous, focused) -> {
+            if (focused) {
+                clearOtherSelections(area);
+            }
+        });
+        area.addEventFilter(ScrollEvent.SCROLL, event -> {
+            Parent parent = area.getParent();
+            if (parent == null) {
+                return;
+            }
+            event.consume();
+            parent.fireEvent(event.copyFor(event.getSource(), parent));
+        });
+        fit.run();
+        return area;
+    }
+
+    private static void fitBubbleText(TextArea area) {
+        Font font = area.getFont() == null ? Font.font(14) : area.getFont();
+        String value = area.getText();
+        if (value == null || value.isEmpty()) {
+            value = " ";
+        }
+        Text probe = new Text(value);
+        probe.setFont(font);
+        double natural = Math.ceil(probe.getLayoutBounds().getWidth());
+        double pref = Math.min(256, Math.max(1, natural));
+        if (Math.abs(area.getPrefWidth() - pref) > 0.5) {
+            area.setPrefWidth(pref);
+        }
+        double width = area.getWidth() > 1 ? area.getWidth() : pref;
+        probe.setWrappingWidth(Math.max(1, width));
+        double height = Math.ceil(probe.getLayoutBounds().getHeight());
+        Node rendered = area.lookup(".text");
+        if (rendered != null && rendered.getLayoutBounds().getHeight() > height) {
+            height = Math.ceil(rendered.getLayoutBounds().getHeight());
+        }
+        if (Math.abs(area.getPrefHeight() - height) > 0.5) {
+            area.setMinHeight(height);
+            area.setPrefHeight(height);
+            area.setMaxHeight(height);
+        }
+    }
+
+    private void clearOtherSelections(TextArea current) {
+        for (Node node : messageBox.lookupAll(".bubble-text")) {
+            if (node instanceof TextArea other && other != current) {
+                other.deselect();
+            }
+        }
+    }
+
+    private static String copyRange(TextArea area) {
+        String selected = area.getSelectedText();
+        if (selected != null && !selected.isEmpty()) {
+            return selected;
+        }
+        String all = area.getText();
+        return all == null ? "" : all;
+    }
+
+    private void armMenu(Node bubble, Supplier<String> text) {
+        bubble.addEventFilter(ContextMenuEvent.CONTEXT_MENU_REQUESTED, event -> {
+            String value = text.get();
+            messageMenu.show(bubble, event.getScreenX(), event.getScreenY(), value == null ? "" : value);
             event.consume();
         });
+    }
+
+    private void armMenu(Node bubble, String text) {
+        String value = text == null ? "" : text;
+        armMenu(bubble, () -> value);
     }
 
     private void answerInvite(ChatRecord record, boolean accept) {
@@ -1247,12 +1335,15 @@ public final class MainView {
         VBox bubble = new VBox(8);
         bubble.getStyleClass().add(mine ? "bubble-mine" : "bubble-other");
         bubble.setMaxWidth(280);
-        Label text = new Label(ding && mine ? dingText(line) : line.body());
-        text.setWrapText(true);
-        text.getStyleClass().add("bubble-text");
-        bubble.getChildren().add(text);
         if ("text".equals(line.kind())) {
-            armMenu(bubble, text.getText());
+            TextArea text = selectable(line.body());
+            bubble.getChildren().add(text);
+            armMenu(bubble, () -> copyRange(text));
+        } else {
+            Label text = new Label(ding && mine ? dingText(line) : line.body());
+            text.setWrapText(true);
+            text.getStyleClass().add("bubble-text");
+            bubble.getChildren().add(text);
         }
         Label time = new Label(TimeText.bubble(line.time()));
         time.getStyleClass().add("meta");
