@@ -13,6 +13,7 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.input.KeyCode;
+import javafx.scene.input.MouseButton;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -64,6 +65,7 @@ public final class MainView {
     private final VBox endedBar = new VBox(8);
     private final VBox listBox = new VBox(4);
     private final VBox messageBox = new VBox(12);
+    private final MessageMenu messageMenu = new MessageMenu();
     private static final double FACE_SIZE = 22;
     private static final double FACE_OVERLAP = 8;
     private static final double FACE_SLOT = FACE_SIZE + 2 * (FACE_SIZE - FACE_OVERLAP);
@@ -346,7 +348,6 @@ public final class MainView {
         if (outgoing != null) {
             for (PersonView sent : outgoing) {
                 Person person = person(next, sent.username());
-                person.outgoing = true;
                 copyPerson(person, sent);
             }
         }
@@ -694,16 +695,13 @@ public final class MainView {
         }
     }
 
-    public void noteRelation(String username, String color, boolean online, boolean friend, boolean outgoing) {
+    public void noteRelation(String username, String color, boolean online, boolean friend) {
         Person person = person(people, username);
         person.color = AvatarColors.normalize(color);
         person.online = online;
         if (friend) {
             person.friend = true;
             person.incoming = false;
-            person.outgoing = false;
-        } else if (outgoing) {
-            person.outgoing = true;
         }
         renderLists();
         renderHeader();
@@ -764,6 +762,7 @@ public final class MainView {
     }
 
     private void showAccount() {
+        messageMenu.hide();
         accountOpen = true;
         membersOpen = false;
         accountView.setProfile(self, selfColor, selfAvatar);
@@ -919,6 +918,7 @@ public final class MainView {
         ScrollPane scroll = new ScrollPane(messageBox);
         scroll.setFitToWidth(true);
         scroll.getStyleClass().add("thread-scroll");
+        scroll.vvalueProperty().addListener((obs, previous, value) -> messageMenu.hide());
         messageBox.setFillWidth(true);
         messageBox.setPadding(new Insets(16));
         empty.setMouseTransparent(true);
@@ -1102,6 +1102,7 @@ public final class MainView {
     }
 
     private void renderMessages(boolean stick) {
+        messageMenu.hide();
         messageBox.getChildren().clear();
         if (!selectedGroup.isEmpty()) {
             for (GroupLine line : groupItems) {
@@ -1176,8 +1177,14 @@ public final class MainView {
                 sub.setMouseTransparent(true);
                 art.setMouseTransparent(true);
                 box.setCursor(Cursor.HAND);
-                box.setOnMouseClicked(event -> actions.receiveFile(record.from(), record.filename(), record.length()));
+                box.setOnMouseClicked(event -> {
+                    if (event.getButton() != MouseButton.PRIMARY || event.isControlDown()) {
+                        return;
+                    }
+                    actions.receiveFile(record.from(), record.filename(), record.length());
+                });
             }
+            armMenu(box, record.filename());
             return box;
         }
         Label text = new Label(ChatTexts.cardBody(record.kind(), record.body(), mine));
@@ -1200,7 +1207,17 @@ public final class MainView {
             reject.setOnAction(event -> answerInvite(record, false));
             box.getChildren().add(new HBox(8, accept, reject));
         }
+        if ("text".equals(record.kind())) {
+            armMenu(box, text.getText());
+        }
         return box;
+    }
+
+    private void armMenu(Node bubble, String text) {
+        bubble.setOnContextMenuRequested(event -> {
+            messageMenu.show(bubble, event.getScreenX(), event.getScreenY(), text);
+            event.consume();
+        });
     }
 
     private void answerInvite(ChatRecord record, boolean accept) {
@@ -1234,6 +1251,9 @@ public final class MainView {
         text.setWrapText(true);
         text.getStyleClass().add("bubble-text");
         bubble.getChildren().add(text);
+        if ("text".equals(line.kind())) {
+            armMenu(bubble, text.getText());
+        }
         Label time = new Label(TimeText.bubble(line.time()));
         time.getStyleClass().add("meta");
         HBox meta = new HBox(8, time);
@@ -1734,7 +1754,6 @@ public final class MainView {
         private boolean online;
         private boolean friend;
         private boolean incoming;
-        private boolean outgoing;
         private String preview = "";
         private long time;
         private int unread;

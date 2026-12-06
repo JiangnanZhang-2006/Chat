@@ -250,7 +250,7 @@ public final class ClientUi implements ClientListener, ShellActions {
         if (mainView == null) {
             return;
         }
-        mainView.noteRelation(username, color, online, true, false);
+        mainView.noteRelation(username, color, online, true);
         if (card != null) {
             mainView.incoming(card);
         }
@@ -293,7 +293,7 @@ public final class ClientUi implements ClientListener, ShellActions {
         if (mainView == null) {
             return;
         }
-        mainView.noteRelation(username, color, online, friend, !friend);
+        mainView.noteRelation(username, color, online, friend);
         if (username.equals(lookupUser) && lookupAvatar.present()) {
             mainView.setPersonAvatar(username, lookupAvatar);
         }
@@ -309,7 +309,7 @@ public final class ClientUi implements ClientListener, ShellActions {
         if (mainView == null) {
             return;
         }
-        mainView.noteRelation(username, color, online, true, false);
+        mainView.noteRelation(username, color, online, true);
         if (card != null) {
             mainView.appendLocal(card);
         }
