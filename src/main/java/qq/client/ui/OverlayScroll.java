@@ -71,7 +71,9 @@ public final class OverlayScroll {
             field.setAccessible(true);
             Object listener = field.get(skin);
             if (listener instanceof ChangeListener<?> change) {
-                content.layoutBoundsProperty().removeListener(change);
+                @SuppressWarnings("unchecked")
+                ChangeListener<javafx.geometry.Bounds> bounds = (ChangeListener<javafx.geometry.Bounds>) change;
+                content.layoutBoundsProperty().removeListener(bounds);
             } else if (listener instanceof InvalidationListener invalidation) {
                 content.layoutBoundsProperty().removeListener(invalidation);
             }
