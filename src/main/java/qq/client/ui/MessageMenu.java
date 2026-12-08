@@ -20,12 +20,15 @@ import javafx.scene.layout.VBox;
 public final class MessageMenu {
     private static final double WIDTH = 160;
     private static final double ROW = 36;
-    private static final String[] LOCKED = {"转发", "引用", "删除", "撤回", "多选", "翻译"};
+    private static final String[] BEFORE = {"转发", "引用", "删除", "撤回"};
+    private static final String[] AFTER = {"翻译"};
 
     private final VBox panel = new VBox();
     private final EventHandler<MouseEvent> outsidePress = this::onPress;
     private final EventHandler<KeyEvent> escape = this::hideOnEscape;
     private String payload = "";
+    private Runnable multi = () -> {
+    };
 
     public MessageMenu() {
         panel.getStyleClass().add("message-menu");
@@ -37,7 +40,11 @@ public final class MessageMenu {
         panel.setPrefWidth(WIDTH);
         panel.setMaxWidth(WIDTH);
         panel.getChildren().add(copyItem());
-        for (String label : LOCKED) {
+        for (String label : BEFORE) {
+            panel.getChildren().add(lockedItem(label));
+        }
+        panel.getChildren().add(multiItem());
+        for (String label : AFTER) {
             panel.getChildren().add(lockedItem(label));
         }
         Theme.paint(panel);
@@ -45,8 +52,10 @@ public final class MessageMenu {
         panel.sceneProperty().addListener((obs, previous, scene) -> bind(previous, scene));
     }
 
-    public void show(Node anchor, double screenX, double screenY, String text) {
+    public void show(Node anchor, double screenX, double screenY, String text, Runnable onMulti) {
         payload = text == null ? "" : text;
+        multi = onMulti == null ? () -> {
+        } : onMulti;
         Scene scene = anchor == null ? null : anchor.getScene();
         Parent root = scene == null ? null : scene.getRoot();
         if (!(root instanceof StackPane shell)) {
@@ -61,7 +70,7 @@ public final class MessageMenu {
         panel.applyCss();
         double height = panel.prefHeight(WIDTH);
         if (!Double.isFinite(height) || height < ROW) {
-            height = ROW * (LOCKED.length + 1) + 12;
+            height = ROW * panel.getChildren().size() + 12;
         }
         panel.resize(WIDTH, height);
         panel.layout();
@@ -95,6 +104,23 @@ public final class MessageMenu {
             content.putString(payload);
             Clipboard.getSystemClipboard().setContent(content);
             hide();
+        });
+        return button;
+    }
+
+    private Button multiItem() {
+        Button button = new Button("多选");
+        button.getStyleClass().add("message-menu-copy");
+        button.setFocusTraversable(false);
+        button.setMaxWidth(Double.MAX_VALUE);
+        button.setMinHeight(ROW);
+        button.setPrefHeight(ROW);
+        button.setMaxHeight(ROW);
+        button.setAlignment(Pos.CENTER_LEFT);
+        button.setOnAction(event -> {
+            Runnable action = multi;
+            hide();
+            action.run();
         });
         return button;
     }

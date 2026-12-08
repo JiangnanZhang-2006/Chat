@@ -699,6 +699,123 @@
     -fx-alignment: center-left;
 }
 
+.pick-mark {
+    -fx-background-color: transparent;
+    -fx-background-radius: 11;
+    -fx-border-color: -qq-rail-selected;
+    -fx-border-radius: 11;
+    -fx-border-width: 1.5;
+    -fx-alignment: center;
+}
+
+.pick-mark.checked {
+    -fx-background-color: -qq-rail-selected;
+    -fx-border-color: -qq-rail-selected;
+}
+
+.pick-tick {
+    -fx-fill: transparent;
+    -fx-stroke-line-cap: round;
+    -fx-stroke-line-join: round;
+}
+
+.theme-black .pick-mark .pick-tick {
+    -fx-stroke: #18181B;
+}
+
+.theme-light .pick-mark .pick-tick {
+    -fx-stroke: #FFFFFF;
+}
+
+.pick-row.picked {
+    -fx-background-color: -qq-selected;
+    -fx-background-radius: 8;
+    -fx-background-insets: -8 -8 0 0;
+}
+
+.pick-row.picked.join-above {
+    -fx-background-radius: 0 0 8 8;
+    -fx-background-insets: 0 -8 0 0;
+}
+
+.pick-row.picked.join-below {
+    -fx-background-radius: 8 8 0 0;
+    -fx-background-insets: -8 -8 -12 0;
+}
+
+.pick-row.picked.join-above.join-below {
+    -fx-background-radius: 0;
+    -fx-background-insets: 0 -8 -12 0;
+}
+
+.theme-black .pick-marquee {
+    -fx-stroke: #B59CFF;
+    -fx-fill: rgba(181, 156, 255, 0.18);
+    -fx-stroke-width: 1;
+}
+
+.theme-light .pick-marquee {
+    -fx-stroke: #422AD5;
+    -fx-fill: rgba(66, 42, 213, 0.14);
+    -fx-stroke-width: 1;
+}
+
+.root .button.pick-action,
+.root .button.pick-action:hover,
+.root .button.pick-action:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+    -fx-text-fill: -qq-accent;
+    -fx-font-size: 13px;
+    -fx-padding: 4 2 4 2;
+    -fx-alignment: center;
+    -fx-graphic-text-gap: 6;
+    -fx-cursor: hand;
+    -fx-focus-color: transparent;
+    -fx-faint-focus-color: transparent;
+}
+
+.pick-icon {
+    -fx-fill: transparent;
+    -fx-stroke: -qq-accent;
+    -fx-stroke-width: 1.6;
+    -fx-stroke-line-cap: round;
+    -fx-stroke-line-join: round;
+}
+
+.root .button.pick-action.locked,
+.root .button.pick-action.locked:hover,
+.root .button.pick-action.locked:focused,
+.root .button.pick-action:disabled,
+.root .button.pick-action:disabled:hover,
+.root .button.pick-action:disabled:focused {
+    -fx-text-fill: -qq-muted;
+    -fx-opacity: 1;
+    -fx-cursor: default;
+}
+
+.pick-action.locked .pick-icon,
+.pick-action:disabled .pick-icon {
+    -fx-stroke: -qq-muted;
+}
+
+.root .button.pick-close,
+.root .button.pick-close:hover,
+.root .button.pick-close:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+    -fx-padding: 8;
+    -fx-cursor: hand;
+    -fx-focus-color: transparent;
+    -fx-faint-focus-color: transparent;
+}
+
 .theme-choices {
     -fx-alignment: center-left;
     -fx-spacing: 10;

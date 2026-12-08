@@ -1,6 +1,8 @@
 package qq.client.ui;
 
+import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
+import javafx.geometry.Point2D;
 import javafx.geometry.Pos;
 import javafx.scene.Cursor;
 import javafx.scene.Node;
@@ -12,19 +14,24 @@ import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.input.ScrollEvent;
 import javafx.scene.text.Font;
 import javafx.scene.text.Text;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.shape.Rectangle;
 import javafx.scene.shape.SVGPath;
 import javafx.stage.FileChooser;
 import qq.client.FileNames;
@@ -65,6 +72,7 @@ public final class MainView {
     private final Button fileButton = new Button();
     private final Button send = new Button("发送");
     private final VBox composeBox = new VBox();
+    private final StackPane composeSlot = new StackPane();
     private final Button membersButton = new Button("···");
     private final Button deleteGroup = new Button("删除群");
     private final Label endedNotice = new Label("群已解散");
@@ -72,6 +80,21 @@ public final class MainView {
     private final VBox listBox = new VBox(4);
     private final VBox messageBox = new VBox(12);
     private final MessageMenu messageMenu = new MessageMenu();
+    private final HBox pickBar = new HBox(36);
+    private final Button pickCopy = new Button("复制");
+    private final Button pickEach = new Button("逐条转发");
+    private final Button pickMerge = new Button("合并转发");
+    private final Button pickClose = new Button("×");
+    private final Pane marqueePane = new Pane();
+    private final Rectangle marquee = new Rectangle();
+    private final Rectangle marqueeClip = new Rectangle();
+    private final Map<String, HBox> pickRows = new LinkedHashMap<>();
+    private final Set<String> picked = new HashSet<>();
+    private boolean picking;
+    private boolean marqueeArmed;
+    private boolean marqueeLive;
+    private double marqueeX;
+    private double marqueeY;
     private static final double FACE_SIZE = 22;
     private static final double FACE_OVERLAP = 8;
     private static final double FACE_SLOT = FACE_SIZE + 2 * (FACE_SIZE - FACE_OVERLAP);
@@ -89,6 +112,10 @@ public final class MainView {
     private static final String CHAT_ICON = "M3.2 5.4h11.4c1 0 1.8.8 1.8 1.8v5.2c0 1-.8 1.8-1.8 1.8H8.4L4.8 17.6v-3.4H3.2c-1 0-1.8-.8-1.8-1.8V7.2c0-1 .8-1.8 1.8-1.8z";
     private static final String CONTACTS_ICON = "M10 9.3a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2zM4.6 16.6c.5-2.4 2.3-3.7 5.4-3.7s4.9 1.3 5.4 3.7";
     private static final String FOLDER_ICON = "M2.2 7.2h4.4l1.4-2h7.6c.7 0 1.2.5 1.2 1.2v8.2c0 .7-.5 1.2-1.2 1.2H3.4c-.7 0-1.2-.5-1.2-1.2V7.2z";
+    private static final String PICK_EACH_ICON = "M4 16C4 9.5 9 6 16 6H19M14 2.2L20 6L14 9.8";
+    private static final String PICK_MERGE_ICON = "M4 7.5H15M11.2 3.8L16.5 7.5L11.2 11.2M4 16.5H15M11.2 12.8L16.5 16.5L11.2 20.2";
+    private static final String PICK_COPY_ICON = "M10 6H20V16H10ZM6 10H16V20H6Z";
+    private static final String PICK_CLOSE_ICON = "M5 5L19 19M19 5L5 19";
 
     private final Button chatButton = new Button();
     private final Button contactsButton = new Button();
@@ -211,9 +238,45 @@ public final class MainView {
         empty.getStyleClass().add("empty-hint");
         headerName.getStyleClass().add("thread-title");
         headerStatus.getStyleClass().add("thread-status");
+        stylePick(pickEach, PICK_EACH_ICON);
+        stylePick(pickMerge, PICK_MERGE_ICON);
+        stylePick(pickCopy, PICK_COPY_ICON);
+        pickEach.getStyleClass().add("locked");
+        pickMerge.getStyleClass().add("locked");
+        pickEach.setDisable(true);
+        pickMerge.setDisable(true);
+        pickClose.setGraphic(pickIcon(PICK_CLOSE_ICON));
+        pickClose.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+        pickClose.getStyleClass().add("pick-close");
+        pickClose.setFocusTraversable(false);
+        pickClose.setAccessibleText("退出多选");
+        pickCopy.setOnAction(event -> copyPicked());
+        pickClose.setOnAction(event -> exitPick());
+        Region pickGap = new Region();
+        HBox.setHgrow(pickGap, Priority.ALWAYS);
+        pickBar.setAlignment(Pos.CENTER_LEFT);
+        pickBar.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
+        pickBar.getStyleClass().add("compose-box");
+        pickBar.getChildren().addAll(pickEach, pickMerge, pickCopy, pickGap, pickClose);
+        pickBar.setVisible(false);
+        pickBar.setManaged(false);
+        composeBox.setMaxWidth(Double.MAX_VALUE);
+        composeSlot.getChildren().addAll(composeBox, pickBar);
+        composeSlot.setMaxWidth(Double.MAX_VALUE);
+        marquee.getStyleClass().add("pick-marquee");
+        marquee.setMouseTransparent(true);
+        marquee.setManaged(false);
+        marqueePane.getChildren().add(marquee);
+        marqueePane.setMouseTransparent(true);
+        marqueePane.setPickOnBounds(false);
+        marqueePane.setVisible(false);
+        marqueePane.setManaged(false);
+        marqueeClip.widthProperty().bind(threadCenter.widthProperty());
+        marqueeClip.heightProperty().bind(threadCenter.heightProperty());
+        marqueePane.setClip(marqueeClip);
         composer.setAlignment(Pos.CENTER_LEFT);
-        composer.getChildren().addAll(composeBox, endedBar);
-        HBox.setHgrow(composeBox, Priority.ALWAYS);
+        composer.getChildren().addAll(composeSlot, endedBar);
+        HBox.setHgrow(composeSlot, Priority.ALWAYS);
         HBox.setHgrow(endedBar, Priority.ALWAYS);
         railBox.getStyleClass().add("rail");
         railBox.setAlignment(Pos.TOP_CENTER);
@@ -363,6 +426,7 @@ public final class MainView {
         if (!selected.isEmpty() && !people.containsKey(selected)) {
             selected = "";
             items.clear();
+            leavePick();
             renderMessages(false);
         }
         renderRail();
@@ -417,6 +481,7 @@ public final class MainView {
         if (!selectedGroup.isEmpty() && !rooms.containsKey(selectedGroup)) {
             selectedGroup = "";
             groupItems.clear();
+            leavePick();
             showThread();
         } else if (membersOpen) {
             refreshMembers();
@@ -451,6 +516,7 @@ public final class MainView {
         if (groupId != null && groupId.equals(selectedGroup)) {
             selectedGroup = "";
             groupItems.clear();
+            leavePick();
             showThread();
         }
         renderRail();
@@ -463,6 +529,9 @@ public final class MainView {
     public void openGroup(String groupId) {
         if (groupId == null || !rooms.containsKey(groupId)) {
             return;
+        }
+        if (!groupId.equals(selectedGroup) || !selected.isEmpty()) {
+            leavePick();
         }
         contacts = false;
         selected = "";
@@ -560,6 +629,9 @@ public final class MainView {
     public void openPerson(String username) {
         if (username == null || username.isEmpty()) {
             return;
+        }
+        if (!selectedGroup.isEmpty() || !username.equals(selected)) {
+            leavePick();
         }
         contacts = false;
         selectedGroup = "";
@@ -913,11 +985,25 @@ public final class MainView {
         scroll.setFitToWidth(true);
         scroll.getStyleClass().add("thread-scroll");
         OverlayScroll.install(scroll);
-        scroll.vvalueProperty().addListener((obs, previous, value) -> messageMenu.hide());
+        scroll.vvalueProperty().addListener((obs, previous, value) -> {
+            messageMenu.hide();
+            cancelMarquee();
+        });
+        scroll.addEventFilter(MouseEvent.MOUSE_PRESSED, this::onMarqueePress);
+        scroll.addEventFilter(MouseEvent.MOUSE_DRAGGED, this::onMarqueeDrag);
+        scroll.addEventFilter(MouseEvent.MOUSE_RELEASED, this::onMarqueeRelease);
         messageBox.setFillWidth(true);
         messageBox.setPadding(new Insets(16));
         empty.setMouseTransparent(true);
-        threadCenter.getChildren().addAll(scroll, empty);
+        threadCenter.getChildren().addAll(scroll, empty, marqueePane);
+        thread.sceneProperty().addListener((obs, previous, scene) -> {
+            if (previous != null) {
+                previous.removeEventFilter(KeyEvent.KEY_PRESSED, this::onPickEscape);
+            }
+            if (scene != null) {
+                scene.addEventFilter(KeyEvent.KEY_PRESSED, this::onPickEscape);
+            }
+        });
         Region headerGap = new Region();
         HBox.setHgrow(headerGap, Priority.ALWAYS);
         lockSlot(headerFaces);
@@ -1063,6 +1149,28 @@ public final class MainView {
     }
 
     private void renderComposer() {
+        if (picking) {
+            composer.setVisible(true);
+            composer.setManaged(true);
+            composeSlot.setVisible(true);
+            composeSlot.setManaged(true);
+            composeBox.setVisible(false);
+            composeBox.setManaged(true);
+            composeBox.setMouseTransparent(true);
+            endedBar.setVisible(false);
+            endedBar.setManaged(false);
+            pickBar.setVisible(true);
+            pickBar.setManaged(true);
+            if (input.isFocused() && input.getScene() != null) {
+                input.getScene().getRoot().requestFocus();
+            }
+            composer.setAlignment(Pos.CENTER_LEFT);
+            refreshPickCopy();
+            return;
+        }
+        pickBar.setVisible(false);
+        pickBar.setManaged(false);
+        composeBox.setMouseTransparent(false);
         Room room = rooms.get(selectedGroup);
         boolean group = room != null && !selectedGroup.isEmpty();
         Person person = people.get(selected);
@@ -1071,6 +1179,8 @@ public final class MainView {
         composer.setVisible(personChat || group);
         composer.setManaged(personChat || group);
         boolean composing = personChat || live;
+        composeSlot.setVisible(composing);
+        composeSlot.setManaged(composing);
         composeBox.setVisible(composing);
         composeBox.setManaged(composing);
         boolean files = personChat || live;
@@ -1098,6 +1208,8 @@ public final class MainView {
 
     private void renderMessages(boolean stick) {
         messageMenu.hide();
+        pickRows.clear();
+        prunePicked();
         messageBox.getChildren().clear();
         if (!selectedGroup.isEmpty()) {
             for (GroupLine line : groupItems) {
@@ -1111,6 +1223,8 @@ public final class MainView {
                 messageBox.getChildren().add(line(item));
             }
         }
+        joinPicked();
+        refreshPickCopy();
         if (stick) {
             javafx.application.Platform.runLater(() -> {
                 ScrollPane scroll = messageScroll();
@@ -1128,6 +1242,420 @@ public final class MainView {
         return scroll;
     }
 
+    private void beginPick(String id) {
+        if (id == null || id.isEmpty()) {
+            return;
+        }
+        beginPick(List.of(id));
+    }
+
+    private void beginPick(List<String> ids) {
+        List<String> live = new ArrayList<>();
+        for (String id : ids) {
+            if (id != null && !id.isEmpty()) {
+                live.add(id);
+            }
+        }
+        if (live.isEmpty()) {
+            return;
+        }
+        double kept = scrollValue();
+        picking = true;
+        picked.clear();
+        picked.addAll(live);
+        messageMenu.hide();
+        hideMarquee();
+        renderMessages(false);
+        renderComposer();
+        restoreScroll(kept);
+    }
+
+    private void exitPick() {
+        if (!picking) {
+            return;
+        }
+        double kept = scrollValue();
+        leavePick();
+        renderMessages(false);
+        renderComposer();
+        restoreScroll(kept);
+    }
+
+    private void leavePick() {
+        picking = false;
+        picked.clear();
+        marqueeArmed = false;
+        hideMarquee();
+        messageMenu.hide();
+    }
+
+    private void onPickEscape(KeyEvent event) {
+        if (!picking || !thread.isVisible() || event.isConsumed() || editingName(event)) {
+            return;
+        }
+        if (event.getCode() == KeyCode.C && event.isShortcutDown()) {
+            event.consume();
+            copyPicked();
+            return;
+        }
+        if (event.getCode() != KeyCode.ESCAPE) {
+            return;
+        }
+        event.consume();
+        exitPick();
+    }
+
+    private boolean editingName(KeyEvent event) {
+        if (!(event.getTarget() instanceof Node node)) {
+            return false;
+        }
+        for (Node current = node; current != null; current = current.getParent()) {
+            if (current.getStyleClass().contains("member-name-field")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private double scrollValue() {
+        ScrollPane scroll = messageScroll();
+        return scroll == null ? 1 : scroll.getVvalue();
+    }
+
+    private void restoreScroll(double value) {
+        if (!Double.isFinite(value)) {
+            return;
+        }
+        javafx.application.Platform.runLater(() -> {
+            ScrollPane scroll = messageScroll();
+            if (scroll != null) {
+                scroll.setVvalue(value);
+            }
+        });
+    }
+
+    private void prunePicked() {
+        if (!picking) {
+            return;
+        }
+        Set<String> live = new HashSet<>();
+        if (!selectedGroup.isEmpty()) {
+            for (GroupLine line : groupItems) {
+                if (pickable(line.kind())) {
+                    live.add(line.id());
+                }
+            }
+        } else {
+            for (Item item : items) {
+                if (pickable(item.record.kind())) {
+                    live.add(item.record.id());
+                }
+            }
+        }
+        picked.retainAll(live);
+    }
+
+    private static boolean pickable(String kind) {
+        return "text".equals(kind) || "file".equals(kind);
+    }
+
+    private void copyPicked() {
+        if (!picking || picked.isEmpty()) {
+            return;
+        }
+        List<String> blocks = new ArrayList<>();
+        if (!selectedGroup.isEmpty()) {
+            for (GroupLine line : groupItems) {
+                if (!picked.contains(line.id())) {
+                    continue;
+                }
+                if ("text".equals(line.kind())) {
+                    blocks.add(pickBlock(line.from(), line.time(), line.body()));
+                } else if ("file".equals(line.kind())) {
+                    String name = line.filename() == null || line.filename().isEmpty() ? line.body() : line.filename();
+                    blocks.add(pickBlock(line.from(), line.time(), name));
+                }
+            }
+        } else {
+            for (Item item : items) {
+                ChatRecord record = item.record;
+                if (!picked.contains(record.id())) {
+                    continue;
+                }
+                if ("text".equals(record.kind())) {
+                    blocks.add(pickBlock(record.from(), record.time(), record.body()));
+                } else if ("file".equals(record.kind())) {
+                    blocks.add(pickBlock(record.from(), record.time(), record.filename()));
+                }
+            }
+        }
+        if (blocks.isEmpty()) {
+            return;
+        }
+        ClipboardContent content = new ClipboardContent();
+        content.putString(String.join("\n\n", blocks));
+        Clipboard.getSystemClipboard().setContent(content);
+    }
+
+    private static String pickBlock(String from, long time, String body) {
+        String who = from == null ? "" : from;
+        String clock = TimeText.bubble(time);
+        String text = body == null ? "" : body;
+        String head = clock.isEmpty() ? who + ":" : "[" + clock + "]" + who + ":";
+        return head + "\n" + text;
+    }
+
+    private void refreshPickCopy() {
+        boolean ready = picking && !picked.isEmpty();
+        pickCopy.setDisable(!ready);
+        if (ready) {
+            pickCopy.getStyleClass().remove("locked");
+        } else if (!pickCopy.getStyleClass().contains("locked")) {
+            pickCopy.getStyleClass().add("locked");
+        }
+    }
+
+    private HBox finishPick(HBox row, String id) {
+        if (id == null || id.isEmpty()) {
+            return row;
+        }
+        StackPane mark = new StackPane();
+        mark.getStyleClass().add("pick-mark");
+        mark.setTranslateX(6);
+        mark.setMinSize(22, 22);
+        mark.setPrefSize(22, 22);
+        mark.setMaxSize(22, 22);
+        SVGPath tick = new SVGPath();
+        tick.setContent("M3.4 7.6 L6.6 10.8 L12.8 4.2");
+        tick.getStyleClass().add("pick-tick");
+        tick.setFill(javafx.scene.paint.Color.TRANSPARENT);
+        tick.setStrokeWidth(1.8);
+        tick.setScaleX(1.2);
+        tick.setScaleY(1.2);
+        tick.setMouseTransparent(true);
+        mark.getChildren().add(tick);
+        boolean on = picked.contains(id);
+        tick.setVisible(on);
+        if (on) {
+            mark.getStyleClass().add("checked");
+        }
+        StackPane slot = new StackPane(mark);
+        slot.setAlignment(Pos.CENTER);
+        slot.setMinWidth(22);
+        slot.setPrefWidth(22);
+        slot.setMaxWidth(22);
+        slot.setMaxHeight(Double.MAX_VALUE);
+        slot.setVisible(picking);
+        slot.setManaged(picking);
+        row.setFillHeight(true);
+        row.getChildren().add(0, slot);
+        row.getStyleClass().add("pick-row");
+        if (on) {
+            row.getStyleClass().add("picked");
+        }
+        row.setPickOnBounds(true);
+        row.addEventFilter(ContextMenuEvent.CONTEXT_MENU_REQUESTED, event -> {
+            if (picking) {
+                event.consume();
+            }
+        });
+        if (picking) {
+            for (Node child : row.getChildren()) {
+                if (child != slot) {
+                    child.setMouseTransparent(true);
+                }
+            }
+        }
+        row.setOnMouseClicked(event -> {
+            if (!picking || event.getButton() != MouseButton.PRIMARY || event.isControlDown()) {
+                return;
+            }
+            event.consume();
+            togglePick(id);
+        });
+        pickRows.put(id, row);
+        return row;
+    }
+
+    private void togglePick(String id) {
+        if (picked.contains(id)) {
+            picked.remove(id);
+        } else {
+            picked.add(id);
+        }
+        paintPick(id);
+    }
+
+    private void paintPick(String id) {
+        HBox row = pickRows.get(id);
+        if (row == null) {
+            refreshPickCopy();
+            return;
+        }
+        boolean on = picked.contains(id);
+        if (on) {
+            if (!row.getStyleClass().contains("picked")) {
+                row.getStyleClass().add("picked");
+            }
+        } else {
+            row.getStyleClass().remove("picked");
+        }
+        Node mark = row.lookup(".pick-mark");
+        if (mark instanceof Parent parent) {
+            if (on) {
+                if (!mark.getStyleClass().contains("checked")) {
+                    mark.getStyleClass().add("checked");
+                }
+            } else {
+                mark.getStyleClass().remove("checked");
+            }
+            for (Node child : parent.getChildrenUnmodifiable()) {
+                child.setVisible(on);
+            }
+        }
+        joinPicked();
+        refreshPickCopy();
+    }
+
+    private void joinPicked() {
+        messageBox.setSpacing(12);
+        var children = messageBox.getChildren();
+        for (int index = 0; index < children.size(); index++) {
+            Node node = children.get(index);
+            if (node instanceof Region region) {
+                VBox.setMargin(region, Insets.EMPTY);
+            }
+            boolean on = picking && node.getStyleClass().contains("picked");
+            boolean above = on && index > 0 && children.get(index - 1).getStyleClass().contains("picked");
+            boolean below = on && index + 1 < children.size() && children.get(index + 1).getStyleClass().contains("picked");
+            setClass(node, "join-above", above);
+            setClass(node, "join-below", below);
+        }
+    }
+
+    private static void setClass(Node node, String name, boolean on) {
+        if (on) {
+            if (!node.getStyleClass().contains(name)) {
+                node.getStyleClass().add(name);
+            }
+            return;
+        }
+        node.getStyleClass().remove(name);
+    }
+
+    private void onMarqueePress(MouseEvent event) {
+        marqueeArmed = false;
+        marqueeLive = false;
+        if (picking || event.getButton() != MouseButton.PRIMARY || event.isControlDown()) {
+            return;
+        }
+        if (!(event.getTarget() instanceof Node target) || insideBubble(target) || insideChrome(target)) {
+            return;
+        }
+        Point2D point = marqueePane.sceneToLocal(event.getSceneX(), event.getSceneY());
+        if (point == null) {
+            return;
+        }
+        marqueeArmed = true;
+        marqueeX = point.getX();
+        marqueeY = point.getY();
+    }
+
+    private boolean insideBubble(Node node) {
+        for (Node current = node; current != null && current != messageBox; current = current.getParent()) {
+            if (current.getStyleClass().contains("bubble-mine") || current.getStyleClass().contains("bubble-other")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean insideChrome(Node node) {
+        for (Node current = node; current != null; current = current.getParent()) {
+            if (current instanceof Button) {
+                return true;
+            }
+            if (current.getStyleClass().contains("scroll-bar")
+                    || current.getStyleClass().contains("thumb")
+                    || current.getStyleClass().contains("increment-button")
+                    || current.getStyleClass().contains("decrement-button")
+                    || current.getStyleClass().contains("track")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void onMarqueeDrag(MouseEvent event) {
+        if (!marqueeArmed || picking) {
+            return;
+        }
+        Point2D point = marqueePane.sceneToLocal(event.getSceneX(), event.getSceneY());
+        if (point == null) {
+            return;
+        }
+        double x = point.getX();
+        double y = point.getY();
+        if (!marqueeLive && Math.hypot(x - marqueeX, y - marqueeY) < 4) {
+            return;
+        }
+        marqueeLive = true;
+        showMarquee(x, y);
+        event.consume();
+    }
+
+    private void onMarqueeRelease(MouseEvent event) {
+        if (!marqueeArmed) {
+            return;
+        }
+        boolean live = marqueeLive;
+        marqueeArmed = false;
+        marqueeLive = false;
+        if (!live) {
+            hideMarquee();
+            return;
+        }
+        Bounds box = marquee.localToScene(marquee.getBoundsInLocal());
+        hideMarquee();
+        List<String> hits = new ArrayList<>();
+        for (Map.Entry<String, HBox> entry : pickRows.entrySet()) {
+            HBox row = entry.getValue();
+            if (row.getScene() == null) {
+                continue;
+            }
+            if (row.localToScene(row.getBoundsInLocal()).intersects(box)) {
+                hits.add(entry.getKey());
+            }
+        }
+        if (!hits.isEmpty()) {
+            event.consume();
+            beginPick(hits);
+        }
+    }
+
+    private void showMarquee(double x, double y) {
+        marqueePane.setVisible(true);
+        marqueePane.setLayoutX(0);
+        marqueePane.setLayoutY(0);
+        marqueePane.resize(Math.max(threadCenter.getWidth(), 1), Math.max(threadCenter.getHeight(), 1));
+        marqueePane.toFront();
+        marquee.setX(Math.min(marqueeX, x));
+        marquee.setY(Math.min(marqueeY, y));
+        marquee.setWidth(Math.abs(x - marqueeX));
+        marquee.setHeight(Math.abs(y - marqueeY));
+    }
+
+    private void hideMarquee() {
+        marqueeLive = false;
+        marqueePane.setVisible(false);
+        marquee.setWidth(0);
+        marquee.setHeight(0);
+    }
+
+    private void cancelMarquee() {
+        marqueeArmed = false;
+        hideMarquee();
+    }
 
     private HBox line(Item item) {
         ChatRecord record = item.record;
@@ -1137,13 +1665,14 @@ public final class MainView {
         block.setFillWidth(false);
         HBox row = new HBox(8);
         row.setMaxWidth(Double.MAX_VALUE);
+        String pickId = pickable(record.kind()) ? record.id() : null;
         if (mine) {
             block.setAlignment(Pos.CENTER_RIGHT);
             Region spacer = new Region();
             HBox.setHgrow(spacer, Priority.ALWAYS);
             row.getChildren().addAll(spacer, block);
             row.setAlignment(Pos.TOP_RIGHT);
-            return row;
+            return finishPick(row, pickId);
         }
         String peer = record.from();
         Person person = people.get(peer);
@@ -1156,7 +1685,7 @@ public final class MainView {
         VBox body = new VBox(3, name, block);
         row.getChildren().addAll(portrait, body);
         row.setAlignment(Pos.TOP_LEFT);
-        return row;
+        return finishPick(row, pickId);
     }
 
     private Node bubble(Item item, boolean mine) {
@@ -1170,13 +1699,13 @@ public final class MainView {
             String sub = item.undelivered ? "未送达" : ChatTexts.fileLine(record.fileStatus(), record.length(), mine);
             Button close = fillFile(box, record.filename(), sub, receive,
                     () -> actions.receiveFile(record.from(), record.filename(), record.length(), record.id()),
-                    cancel, () -> actions.cancelFile(record.id()));
+                    cancel, () -> actions.cancelFile(record.id()), record.id());
             return beside(box, close);
         }
         if ("text".equals(record.kind())) {
             TextArea text = selectable(ChatTexts.cardBody(record.kind(), record.body(), mine));
             box.getChildren().add(text);
-            armMenu(box, () -> copyRange(text));
+            armMenu(box, () -> copyRange(text), record.id());
             return box;
         }
         Label text = new Label(ChatTexts.cardBody(record.kind(), record.body(), mine));
@@ -1276,7 +1805,7 @@ public final class MainView {
         return all == null ? "" : all;
     }
 
-    private Button fillFile(VBox box, String filename, String sub, boolean open, Runnable onOpen, boolean cancel, Runnable onCancel) {
+    private Button fillFile(VBox box, String filename, String sub, boolean open, Runnable onOpen, boolean cancel, Runnable onCancel, String id) {
         Label name = new Label(filename == null ? "" : filename);
         name.getStyleClass().add("file-name");
         name.setWrapText(true);
@@ -1296,13 +1825,13 @@ public final class MainView {
             art.setMouseTransparent(true);
             box.setCursor(Cursor.HAND);
             box.setOnMouseClicked(event -> {
-                if (event.getButton() != MouseButton.PRIMARY || event.isControlDown()) {
+                if (picking || event.getButton() != MouseButton.PRIMARY || event.isControlDown()) {
                     return;
                 }
                 onOpen.run();
             });
         }
-        armMenu(box, filename);
+        armMenu(box, filename, id);
         if (!cancel) {
             return null;
         }
@@ -1314,9 +1843,10 @@ public final class MainView {
         close.setMaxSize(Button.USE_PREF_SIZE, Button.USE_PREF_SIZE);
         close.setOnMouseClicked(event -> {
             event.consume();
-            if (event.getButton() != MouseButton.PRIMARY || event.isControlDown()) {
-                onCancel.run();
+            if (picking || event.getButton() != MouseButton.PRIMARY || event.isControlDown()) {
+                return;
             }
+            onCancel.run();
         });
         return close;
     }
@@ -1330,17 +1860,20 @@ public final class MainView {
         return row;
     }
 
-    private void armMenu(Node bubble, Supplier<String> text) {
+    private void armMenu(Node bubble, Supplier<String> text, String id) {
         bubble.addEventFilter(ContextMenuEvent.CONTEXT_MENU_REQUESTED, event -> {
-            String value = text.get();
-            messageMenu.show(bubble, event.getScreenX(), event.getScreenY(), value == null ? "" : value);
             event.consume();
+            if (picking) {
+                return;
+            }
+            String value = text.get();
+            messageMenu.show(bubble, event.getScreenX(), event.getScreenY(), value == null ? "" : value, () -> beginPick(id));
         });
     }
 
-    private void armMenu(Node bubble, String text) {
+    private void armMenu(Node bubble, String text, String id) {
         String value = text == null ? "" : text;
-        armMenu(bubble, () -> value);
+        armMenu(bubble, () -> value, id);
     }
 
     private void answerInvite(ChatRecord record, boolean accept) {
@@ -1372,10 +1905,12 @@ public final class MainView {
         bubble.getStyleClass().add(mine ? "bubble-mine" : "bubble-other");
         bubble.setMaxWidth(280);
         Node card = bubble;
+        String pickId = null;
         if ("text".equals(line.kind())) {
             TextArea text = selectable(line.body());
             bubble.getChildren().add(text);
-            armMenu(bubble, () -> copyRange(text));
+            armMenu(bubble, () -> copyRange(text), line.id());
+            pickId = line.id();
         } else if (file) {
             String filename = line.filename().isEmpty() ? line.body() : line.filename();
             String sub = mine
@@ -1388,7 +1923,8 @@ public final class MainView {
                 } else {
                     actions.receiveFile(line.from(), filename, line.length(), line.id());
                 }
-            }, mine && line.waiting() > 0, () -> actions.cancelFile(line.id()));
+            }, mine && line.waiting() > 0, () -> actions.cancelFile(line.id()), line.id());
+            pickId = line.id();
             card = beside(bubble, close);
         } else {
             Label text = new Label(ding && mine ? dingText(line) : line.body());
@@ -1416,7 +1952,7 @@ public final class MainView {
             HBox.setHgrow(spacer, Priority.ALWAYS);
             row.getChildren().addAll(spacer, block);
             row.setAlignment(Pos.TOP_RIGHT);
-            return row;
+            return finishPick(row, pickId);
         }
         GroupMember member = memberOf(line.from());
         String color = member == null ? AvatarColors.normalize(null) : member.color();
@@ -1428,7 +1964,7 @@ public final class MainView {
         VBox body = new VBox(3, name, block);
         row.getChildren().addAll(portrait, body);
         row.setAlignment(Pos.TOP_LEFT);
-        return row;
+        return finishPick(row, pickId);
     }
 
     private static String dingText(GroupLine line) {
@@ -1691,6 +2227,29 @@ public final class MainView {
         return line;
     }
 
+    private static void stylePick(Button button, String icon) {
+        button.setGraphic(pickIcon(icon));
+        button.setContentDisplay(ContentDisplay.TOP);
+        button.setGraphicTextGap(6);
+        button.setAlignment(Pos.CENTER);
+        button.setFocusTraversable(false);
+        button.getStyleClass().add("pick-action");
+    }
+
+    private static StackPane pickIcon(String content) {
+        SVGPath path = new SVGPath();
+        path.setContent(content);
+        path.getStyleClass().add("pick-icon");
+        path.setFill(javafx.scene.paint.Color.TRANSPARENT);
+        path.setStrokeWidth(1.6);
+        path.setMouseTransparent(true);
+        StackPane box = new StackPane(path);
+        box.setMinSize(26, 26);
+        box.setPrefSize(26, 26);
+        box.setMaxSize(26, 26);
+        box.setMouseTransparent(true);
+        return box;
+    }
 
     private static StackPane toolIcon(String content) {
         SVGPath path = new SVGPath();
