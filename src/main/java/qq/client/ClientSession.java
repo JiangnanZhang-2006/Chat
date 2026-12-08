@@ -113,6 +113,10 @@ public final class ClientSession {
         worker(() -> send(Msg.of("chat").put("to", to).put("text", text).put("id", id)));
     }
 
+    public void unfriend(String username) {
+        worker(() -> send(Msg.of("unfriend").put("username", username)));
+    }
+
     public boolean offerFile(String to, File file, String id) {
         String filename = FileNames.leaf(file.getName());
         if (filename.isEmpty()) {
@@ -154,7 +158,7 @@ public final class ClientSession {
             } catch (IOException ex) {
                 outgoing.remove(id, file);
                 if (!closed) {
-                    Platform.runLater(() -> listener.onGroupFail("未送达"));
+                    Platform.runLater(() -> listener.onGroupFail("未送达", id));
                 }
             }
         });
@@ -425,6 +429,8 @@ public final class ClientSession {
                     msg.bool("ok"), msg.str("username"), msg.str("color"), msg.bool("online"), msg.str("message"), msg.card());
             case "reject_result" -> listener.onReject(
                     msg.bool("ok"), msg.str("username"), msg.str("color"), msg.str("message"), msg.card());
+            case "unfriend_result" -> listener.onUnfriend(msg.bool("ok"), msg.str("username"), msg.str("message"));
+            case "unfriended" -> listener.onUnfriended(msg.str("username"));
             case "file_status" -> listener.onFileStatus(msg.str("id"), msg.str("status"), msg.lng("time"));
             case "file_result" -> listener.onFileResult(msg.str("id"), msg.str("message"));
             case "group_file_states_result" -> listener.onFileStates(
@@ -448,7 +454,7 @@ public final class ClientSession {
                     listener.onDirectCard(msg.card());
                 }
             }
-            case "group_fail" -> listener.onGroupFail(msg.str("message"));
+            case "group_fail" -> listener.onGroupFail(msg.str("message"), msg.str("id"));
             default -> {
                 return;
             }

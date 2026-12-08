@@ -1025,3 +1025,88 @@
     -fx-text-fill: -qq-muted;
     -fx-opacity: 1;
 }
+
+.root .bubble-mine .label.record-title,
+.root .bubble-other .label.record-title {
+    -fx-text-fill: -qq-accent;
+    -fx-font-size: 14px;
+}
+
+.root .bubble-mine .label.record-line,
+.root .bubble-other .label.record-line {
+    -fx-text-fill: -qq-muted;
+    -fx-font-size: 12px;
+}
+
+.record-card {
+    -fx-min-width: 180;
+    -fx-spacing: 4;
+}
+
+.profile-layer {
+    -fx-background-color: transparent;
+}
+
+.profile-card {
+    -fx-background-color: -qq-bg;
+    -fx-background-radius: 12;
+    -fx-border-color: -qq-line;
+    -fx-border-radius: 12;
+    -fx-border-width: 1;
+    -fx-alignment: center;
+    -fx-spacing: 12;
+}
+
+.contact-pane {
+    -fx-background-color: transparent;
+}
+
+.root .label.contact-name {
+    -fx-text-fill: -qq-accent;
+    -fx-font-size: 20px;
+}
+
+.root .check-box {
+    -fx-text-fill: -qq-accent;
+}
+
+.root .check-box .text {
+    -fx-fill: -qq-accent;
+}
+
+.root .button.forward-row,
+.root .button.forward-row:hover,
+.root .button.forward-row:focused {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-background-radius: 8;
+    -fx-padding: 8 8 8 8;
+    -fx-alignment: center-left;
+    -fx-focus-color: transparent;
+    -fx-faint-focus-color: transparent;
+}
+
+.root .button.forward-row:hover {
+    -fx-background-color: -qq-hover;
+}
+
+.root .button.forward-row.selected,
+.root .button.forward-row.selected:hover,
+.root .button.forward-row.selected:focused {
+    -fx-background-color: -qq-selected;
+}
+
+.root .label.forward-kind {
+    -fx-text-fill: -qq-muted;
+    -fx-font-size: 12px;
+}
+
+.root .button.primary.forward-send {
+    -fx-background-radius: 8;
+    -fx-pref-height: 36;
+    -fx-font-size: 14px;
+}
+
+.root .button.primary.forward-send:disabled {
+    -fx-opacity: 0.4;
+}

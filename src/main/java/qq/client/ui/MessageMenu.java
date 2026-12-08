@@ -20,17 +20,29 @@ import javafx.scene.layout.VBox;
 public final class MessageMenu {
     private static final double WIDTH = 160;
     private static final double ROW = 36;
-    private static final String[] BEFORE = {"转发", "引用", "删除", "撤回"};
+    private static final String[] BEFORE = {"引用", "删除", "撤回"};
     private static final String[] AFTER = {"翻译"};
 
     private final VBox panel = new VBox();
+    private final Button forwardButton;
     private final EventHandler<MouseEvent> outsidePress = this::onPress;
     private final EventHandler<KeyEvent> escape = this::hideOnEscape;
     private String payload = "";
     private Runnable multi = () -> {
     };
+    private Runnable forward = () -> {
+    };
 
     public MessageMenu() {
+        this(false);
+    }
+
+    public MessageMenu(boolean history) {
+        forwardButton = actionItem("转发", () -> {
+            Runnable action = forward;
+            hide();
+            action.run();
+        });
         panel.getStyleClass().add("message-menu");
         panel.setManaged(false);
         panel.setVisible(false);
@@ -40,22 +52,38 @@ public final class MessageMenu {
         panel.setPrefWidth(WIDTH);
         panel.setMaxWidth(WIDTH);
         panel.getChildren().add(copyItem());
-        for (String label : BEFORE) {
-            panel.getChildren().add(lockedItem(label));
+        panel.getChildren().add(forwardButton);
+        if (!history) {
+            for (String label : BEFORE) {
+                panel.getChildren().add(lockedItem(label));
+            }
         }
         panel.getChildren().add(multiItem());
-        for (String label : AFTER) {
-            panel.getChildren().add(lockedItem(label));
+        if (!history) {
+            for (String label : AFTER) {
+                panel.getChildren().add(lockedItem(label));
+            }
         }
         Theme.paint(panel);
         Theme.listen(() -> Theme.paint(panel));
         panel.sceneProperty().addListener((obs, previous, scene) -> bind(previous, scene));
     }
 
+    public boolean open() {
+        return panel.isVisible();
+    }
+
     public void show(Node anchor, double screenX, double screenY, String text, Runnable onMulti) {
+        show(anchor, screenX, screenY, text, onMulti, null);
+    }
+
+    public void show(Node anchor, double screenX, double screenY, String text, Runnable onMulti, Runnable onForward) {
         payload = text == null ? "" : text;
         multi = onMulti == null ? () -> {
         } : onMulti;
+        forward = onForward == null ? () -> {
+        } : onForward;
+        forwardButton.setDisable(onForward == null);
         Scene scene = anchor == null ? null : anchor.getScene();
         Parent root = scene == null ? null : scene.getRoot();
         if (!(root instanceof StackPane shell)) {
@@ -91,25 +119,24 @@ public final class MessageMenu {
     }
 
     private Button copyItem() {
-        Button button = new Button("复制");
-        button.getStyleClass().add("message-menu-copy");
-        button.setFocusTraversable(false);
-        button.setMaxWidth(Double.MAX_VALUE);
-        button.setMinHeight(ROW);
-        button.setPrefHeight(ROW);
-        button.setMaxHeight(ROW);
-        button.setAlignment(Pos.CENTER_LEFT);
-        button.setOnAction(event -> {
+        return actionItem("复制", () -> {
             ClipboardContent content = new ClipboardContent();
             content.putString(payload);
             Clipboard.getSystemClipboard().setContent(content);
             hide();
         });
-        return button;
     }
 
     private Button multiItem() {
-        Button button = new Button("多选");
+        return actionItem("多选", () -> {
+            Runnable action = multi;
+            hide();
+            action.run();
+        });
+    }
+
+    private Button actionItem(String text, Runnable action) {
+        Button button = new Button(text);
         button.getStyleClass().add("message-menu-copy");
         button.setFocusTraversable(false);
         button.setMaxWidth(Double.MAX_VALUE);
@@ -117,11 +144,7 @@ public final class MessageMenu {
         button.setPrefHeight(ROW);
         button.setMaxHeight(ROW);
         button.setAlignment(Pos.CENTER_LEFT);
-        button.setOnAction(event -> {
-            Runnable action = multi;
-            hide();
-            action.run();
-        });
+        button.setOnAction(event -> action.run());
         return button;
     }
 

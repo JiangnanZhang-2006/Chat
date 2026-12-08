@@ -327,6 +327,26 @@ public final class Database {
         }
     }
 
+    public boolean unfriend(String me, String rawOther) throws SQLException {
+        try (Connection connection = connect()) {
+            connection.setAutoCommit(false);
+            try {
+                String other = selectUsername(connection, rawOther);
+                if (other == null || me.equals(other) || !isFriend(connection, me, other)) {
+                    connection.rollback();
+                    return false;
+                }
+                deleteFriend(connection, me, other);
+                deleteFriend(connection, other, me);
+                connection.commit();
+                return true;
+            } catch (SQLException ex) {
+                connection.rollback();
+                throw ex;
+            }
+        }
+    }
+
     public String reject(String me, String rawRequester) throws SQLException {
         try (Connection connection = connect()) {
             connection.setAutoCommit(false);
@@ -741,6 +761,15 @@ public final class Database {
     private static void insertFriends(Connection connection, String a, String b) throws SQLException {
         insertFriend(connection, a, b);
         insertFriend(connection, b, a);
+    }
+
+    private static void deleteFriend(Connection connection, String username, String friend) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "DELETE FROM friend WHERE username = ? AND friend_username = ?")) {
+            statement.setString(1, username);
+            statement.setString(2, friend);
+            statement.executeUpdate();
+        }
     }
 
     private static void insertFriend(Connection connection, String username, String friend) throws SQLException {

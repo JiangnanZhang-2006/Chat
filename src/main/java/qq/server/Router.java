@@ -72,6 +72,7 @@ final class Router {
             case "add_friend" -> addFriend(session, msg);
             case "accept" -> accept(session, msg);
             case "reject" -> reject(session, msg);
+            case "unfriend" -> unfriend(session, msg);
             case "chat" -> chat(session, msg);
             case "file_offer" -> fileOffer(session, msg);
             case "file_cancel" -> fileCancel(session, msg);
@@ -342,6 +343,23 @@ final class Router {
                 .put("username", session.username())
                 .put("color", database.colorOf(session.username()))
                 .putCard(card));
+    }
+
+    private void unfriend(Session session, Msg msg) throws SQLException, IOException {
+        String me = session.username();
+        String other = resolveUser(msg.str("username"));
+        if (other.isEmpty() || me.equals(other) || !database.unfriend(me, other)) {
+            Wire.send(session.out(), Msg.of("unfriend_result")
+                    .put("ok", false)
+                    .put("username", other)
+                    .put("message", "不是好友"));
+            return;
+        }
+        Wire.send(session.out(), Msg.of("unfriend_result")
+                .put("ok", true)
+                .put("username", other)
+                .put("message", ""));
+        online.send(other, Msg.of("unfriended").put("username", me));
     }
 
     private void chat(Session session, Msg msg) throws SQLException, IOException {

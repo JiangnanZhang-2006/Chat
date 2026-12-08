@@ -307,11 +307,11 @@ final class GroupHub {
     private void text(Session session, String groupId, String id, String text) throws SQLException, IOException {
         GroupDatabase.Seat seat = current(session.username(), groupId);
         if (seat == null) {
-            fail(session, "没有权限");
+            fail(session, "没有权限", id);
             return;
         }
         if (groups.disbanded(groupId)) {
-            fail(session, "群已解散");
+            fail(session, "群已解散", id);
             return;
         }
         if (text == null || text.isEmpty()) {
@@ -603,7 +603,15 @@ final class GroupHub {
     }
 
     private static void fail(Session session, String message) throws IOException {
-        Wire.send(session.out(), Msg.of("group_fail").put("message", message));
+        fail(session, message, "");
+    }
+
+    private static void fail(Session session, String message, String id) throws IOException {
+        Msg msg = Msg.of("group_fail").put("message", message);
+        if (id != null && !id.isEmpty()) {
+            msg.put("id", id);
+        }
+        Wire.send(session.out(), msg);
     }
 
     private static String previewOf(GroupDatabase.StoredLine line, String viewer) {
@@ -612,6 +620,9 @@ final class GroupHub {
         }
         if ("file".equals(line.kind())) {
             return "[文件] " + line.body();
+        }
+        if ("text".equals(line.kind()) && qq.protocol.Transcript.parse(line.body()) != null) {
+            return "聊天记录";
         }
         return line.body();
     }

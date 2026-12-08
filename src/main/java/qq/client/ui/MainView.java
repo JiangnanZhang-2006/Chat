@@ -31,6 +31,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.stage.Window;
 import javafx.scene.shape.Rectangle;
 import javafx.scene.shape.SVGPath;
 import javafx.stage.FileChooser;
@@ -45,6 +46,7 @@ import qq.protocol.GroupMember;
 import qq.protocol.GroupView;
 import qq.protocol.PersonView;
 import qq.protocol.SessionView;
+import qq.protocol.Transcript;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -93,8 +95,21 @@ public final class MainView {
     private boolean picking;
     private boolean marqueeArmed;
     private boolean marqueeLive;
+    private boolean suppressClick;
     private double marqueeX;
     private double marqueeY;
+    private HBox chatRow;
+    private StackPane shell;
+    private final VBox contactPane = new VBox(12);
+    private final ProfileCard profileCard = new ProfileCard();
+    private ForwardWindow forwardWindow;
+    private final List<RecordWindow> records = new ArrayList<>();
+    private final Map<String, ForwardShot> forwardPending = new LinkedHashMap<>();
+    private final Set<String> forwardAlerted = new HashSet<>();
+    private int forwardOk;
+    private Runnable forwardDone;
+    private List<String> forwardTexts = List.of();
+    private String contactName = "";
     private static final double FACE_SIZE = 22;
     private static final double FACE_OVERLAP = 8;
     private static final double FACE_SLOT = FACE_SIZE + 2 * (FACE_SIZE - FACE_OVERLAP);
@@ -227,11 +242,15 @@ public final class MainView {
             contacts = false;
             renderRail();
             renderLists();
+            renderSurface();
         });
         contactsButton.setOnAction(event -> {
             contacts = true;
+            leaveAccount();
+            closeMembers();
             renderRail();
             renderLists();
+            renderSurface();
         });
         styleBadge(chatBadge);
         styleBadge(contactsBadge);
@@ -245,6 +264,8 @@ public final class MainView {
         pickMerge.getStyleClass().add("locked");
         pickEach.setDisable(true);
         pickMerge.setDisable(true);
+        pickEach.setOnAction(event -> forwardEach());
+        pickMerge.setOnAction(event -> forwardMerge());
         pickClose.setGraphic(pickIcon(PICK_CLOSE_ICON));
         pickClose.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
         pickClose.getStyleClass().add("pick-close");
@@ -338,6 +359,12 @@ public final class MainView {
                 actions.disbandGroup(selectedGroup);
             }
         });
+        contactPane.setAlignment(Pos.TOP_CENTER);
+        contactPane.setPadding(new Insets(48, 32, 32, 32));
+        contactPane.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
+        contactPane.getStyleClass().add("contact-pane");
+        contactPane.setVisible(false);
+        contactPane.setManaged(false);
         buildThread();
         renderRail();
         renderLists();
@@ -368,18 +395,19 @@ public final class MainView {
         VBox left = new VBox(columns, userBar);
         left.setFillWidth(true);
         VBox.setVgrow(columns, Priority.ALWAYS);
-        HBox chatRow = new HBox(thread, memberView);
+        chatRow = new HBox(thread, memberView);
         chatRow.setFillHeight(true);
         HBox.setHgrow(thread, Priority.ALWAYS);
-        StackPane right = new StackPane(chatRow, accountView);
+        StackPane right = new StackPane(chatRow, accountView, contactPane);
         right.getStyleClass().add("column");
         HBox.setHgrow(right, Priority.ALWAYS);
         HBox body = new HBox(left, right);
         HBox.setHgrow(right, Priority.ALWAYS);
         body.setFillHeight(true);
         body.getStyleClass().add("main-root");
-        StackPane shell = new StackPane(body);
+        shell = new StackPane(body);
         shell.setPickOnBounds(false);
+        profileCard.attach(shell);
         return shell;
     }
 
@@ -437,6 +465,7 @@ public final class MainView {
         if (accountOpen) {
             accountView.setProfile(self, selfColor, selfAvatar);
         }
+        repaintRecords();
     }
 
     public void setSelfAvatar(Avatar avatar) {
@@ -446,6 +475,8 @@ public final class MainView {
         if (accountOpen) {
             accountView.setProfile(self, selfColor, selfAvatar);
         }
+        renderMessages(false);
+        repaintRecords();
     }
 
     public void setPersonAvatar(String username, Avatar avatar) {
@@ -465,6 +496,7 @@ public final class MainView {
         if (username.equals(selected)) {
             renderMessages(false);
         }
+        repaintRecords();
     }
 
     public void clearPasswords() {
@@ -705,26 +737,26 @@ public final class MainView {
 
     public void ack(String id, long time) {
         Item item = find(id);
-        if (item == null) {
-            return;
+        if (item != null) {
+            ChatRecord was = item.record;
+            item.record = copy(was, time > 0 ? time : was.time(), was.fileStatus(), was.read());
+            Person person = people.get(peerOf(was));
+            if (person != null && time > person.time) {
+                person.time = time;
+            }
+            renderLists();
+            renderMessages(false);
         }
-        ChatRecord was = item.record;
-        item.record = copy(was, time > 0 ? time : was.time(), was.fileStatus(), was.read());
-        Person person = people.get(peerOf(was));
-        if (person != null && time > person.time) {
-            person.time = time;
-        }
-        renderLists();
-        renderMessages(false);
+        settleForward(id, true, false);
     }
 
     public void fail(String id) {
         Item item = find(id);
-        if (item == null) {
-            return;
+        if (item != null) {
+            item.undelivered = true;
+            renderMessages(false);
         }
-        item.undelivered = true;
-        renderMessages(false);
+        settleForward(id, false, item == null);
     }
 
     public void markRead(List<String> ids) {
@@ -770,6 +802,11 @@ public final class MainView {
         if (membersChanged && membersOpen) {
             refreshMembers();
         }
+        profileCard.refreshOnline(username, online);
+        if (contacts) {
+            renderContact();
+        }
+        repaintRecords();
     }
 
     public void noteRelation(String username, String color, boolean online, boolean friend) {
@@ -784,6 +821,7 @@ public final class MainView {
         renderHeader();
         renderComposer();
         renderMessages(false);
+        repaintRecords();
     }
 
     public void clearIncoming(String username) {
@@ -820,6 +858,17 @@ public final class MainView {
         }
     }
 
+    private void leaveAccount() {
+        if (!accountOpen) {
+            return;
+        }
+        accountOpen = false;
+        accountView.setVisible(false);
+        accountView.setManaged(false);
+        thread.setVisible(true);
+        thread.setManaged(true);
+    }
+
     private void showAccount() {
         messageMenu.hide();
         accountOpen = true;
@@ -832,6 +881,7 @@ public final class MainView {
         membersButton.getStyleClass().remove("selected");
         accountView.setVisible(true);
         accountView.setManaged(true);
+        renderSurface();
     }
 
     private void showMembers() {
@@ -877,6 +927,7 @@ public final class MainView {
         closeMembers();
         thread.setVisible(true);
         thread.setManaged(true);
+        renderSurface();
     }
 
     private static void copyPerson(Person person, PersonView view) {
@@ -1149,6 +1200,7 @@ public final class MainView {
     }
 
     private void renderComposer() {
+        renderSurface();
         if (picking) {
             composer.setVisible(true);
             composer.setManaged(true);
@@ -1290,7 +1342,10 @@ public final class MainView {
     }
 
     private void onPickEscape(KeyEvent event) {
-        if (!picking || !thread.isVisible() || event.isConsumed() || editingName(event)) {
+        if (event.isConsumed() || editingName(event) || profileCard.showing() || messageMenu.open()) {
+            return;
+        }
+        if (!picking || !thread.isVisible()) {
             return;
         }
         if (event.getCode() == KeyCode.C && event.isShortcutDown()) {
@@ -1363,37 +1418,12 @@ public final class MainView {
         if (!picking || picked.isEmpty()) {
             return;
         }
-        List<String> blocks = new ArrayList<>();
-        if (!selectedGroup.isEmpty()) {
-            for (GroupLine line : groupItems) {
-                if (!picked.contains(line.id())) {
-                    continue;
-                }
-                if ("text".equals(line.kind())) {
-                    blocks.add(pickBlock(line.from(), line.time(), line.body()));
-                } else if ("file".equals(line.kind())) {
-                    String name = line.filename() == null || line.filename().isEmpty() ? line.body() : line.filename();
-                    blocks.add(pickBlock(line.from(), line.time(), name));
-                }
-            }
-        } else {
-            for (Item item : items) {
-                ChatRecord record = item.record;
-                if (!picked.contains(record.id())) {
-                    continue;
-                }
-                if ("text".equals(record.kind())) {
-                    blocks.add(pickBlock(record.from(), record.time(), record.body()));
-                } else if ("file".equals(record.kind())) {
-                    blocks.add(pickBlock(record.from(), record.time(), record.filename()));
-                }
-            }
-        }
-        if (blocks.isEmpty()) {
+        String text = mergeText(pickedIds());
+        if (text.isEmpty()) {
             return;
         }
         ClipboardContent content = new ClipboardContent();
-        content.putString(String.join("\n\n", blocks));
+        content.putString(text);
         Clipboard.getSystemClipboard().setContent(content);
     }
 
@@ -1407,11 +1437,17 @@ public final class MainView {
 
     private void refreshPickCopy() {
         boolean ready = picking && !picked.isEmpty();
-        pickCopy.setDisable(!ready);
+        paintAction(pickEach, ready);
+        paintAction(pickMerge, ready);
+        paintAction(pickCopy, ready);
+    }
+
+    private static void paintAction(Button button, boolean ready) {
+        button.setDisable(!ready);
         if (ready) {
-            pickCopy.getStyleClass().remove("locked");
-        } else if (!pickCopy.getStyleClass().contains("locked")) {
-            pickCopy.getStyleClass().add("locked");
+            button.getStyleClass().remove("locked");
+        } else if (!button.getStyleClass().contains("locked")) {
+            button.getStyleClass().add("locked");
         }
     }
 
@@ -1615,6 +1651,8 @@ public final class MainView {
             hideMarquee();
             return;
         }
+        suppressClick = true;
+        javafx.application.Platform.runLater(() -> suppressClick = false);
         Bounds box = marquee.localToScene(marquee.getBoundsInLocal());
         hideMarquee();
         List<String> hits = new ArrayList<>();
@@ -1660,35 +1698,12 @@ public final class MainView {
     private HBox line(Item item) {
         ChatRecord record = item.record;
         boolean mine = self.equals(record.from());
-        Node bubble = bubble(item, mine);
-        VBox block = new VBox(4, bubble, meta(item, mine));
-        block.setFillWidth(false);
-        HBox row = new HBox(8);
-        row.setMaxWidth(Double.MAX_VALUE);
+        Node bubble = bubble(item, mine, mine);
         String pickId = pickable(record.kind()) ? record.id() : null;
-        if (mine) {
-            block.setAlignment(Pos.CENTER_RIGHT);
-            Region spacer = new Region();
-            HBox.setHgrow(spacer, Priority.ALWAYS);
-            row.getChildren().addAll(spacer, block);
-            row.setAlignment(Pos.TOP_RIGHT);
-            return finishPick(row, pickId);
-        }
-        String peer = record.from();
-        Person person = people.get(peer);
-        String color = person == null ? AvatarColors.normalize(null) : person.color;
-        Avatar avatar = person == null ? Avatar.NONE : person.avatar;
-        Portrait portrait = new Portrait(peer, color, avatar, 32);
-        portrait.setOnline(person != null && person.online);
-        Label name = new Label(peer);
-        name.getStyleClass().add("peer-name");
-        VBox body = new VBox(3, name, block);
-        row.getChildren().addAll(portrait, body);
-        row.setAlignment(Pos.TOP_LEFT);
-        return finishPick(row, pickId);
+        return pack(bubble, meta(item, mine), record.from(), pickId, true);
     }
 
-    private Node bubble(Item item, boolean mine) {
+    private Node bubble(Item item, boolean mine, boolean selfRight) {
         ChatRecord record = item.record;
         VBox box = new VBox(8);
         box.getStyleClass().add(mine ? "bubble-mine" : "bubble-other");
@@ -1700,9 +1715,19 @@ public final class MainView {
             Button close = fillFile(box, record.filename(), sub, receive,
                     () -> actions.receiveFile(record.from(), record.filename(), record.length(), record.id()),
                     cancel, () -> actions.cancelFile(record.id()), record.id());
-            return beside(box, close);
+            return beside(box, close, selfRight);
         }
         if ("text".equals(record.kind())) {
+            Transcript transcript = Transcript.parse(record.body());
+            if (transcript != null) {
+                box.getChildren().add(RecordCard.node(transcript, () -> {
+                    if (!picking) {
+                        openRecord(transcript, window());
+                    }
+                }));
+                armMenu(box, record.body(), record.id());
+                return box;
+            }
             TextArea text = selectable(ChatTexts.cardBody(record.kind(), record.body(), mine));
             box.getChildren().add(text);
             armMenu(box, () -> copyRange(text), record.id());
@@ -1851,11 +1876,11 @@ public final class MainView {
         return close;
     }
 
-    private Node beside(VBox card, Button close) {
+    private Node beside(VBox card, Button close, boolean selfRight) {
         if (close == null) {
             return card;
         }
-        HBox row = new HBox(6, close, card);
+        HBox row = selfRight ? new HBox(6, close, card) : new HBox(6, card, close);
         row.setAlignment(Pos.BOTTOM_LEFT);
         return row;
     }
@@ -1867,7 +1892,8 @@ public final class MainView {
                 return;
             }
             String value = text.get();
-            messageMenu.show(bubble, event.getScreenX(), event.getScreenY(), value == null ? "" : value, () -> beginPick(id));
+        messageMenu.show(bubble, event.getScreenX(), event.getScreenY(), value == null ? "" : value,
+                () -> beginPick(id), () -> forwardSingle(id));
         });
     }
 
@@ -1901,15 +1927,26 @@ public final class MainView {
         boolean ding = "ding".equals(line.kind());
         boolean file = "file".equals(line.kind());
         boolean mine = self.equals(line.from()) && ("text".equals(line.kind()) || ding || file);
+        boolean selfRight = self.equals(line.from());
         VBox bubble = new VBox(8);
         bubble.getStyleClass().add(mine ? "bubble-mine" : "bubble-other");
         bubble.setMaxWidth(280);
         Node card = bubble;
         String pickId = null;
         if ("text".equals(line.kind())) {
-            TextArea text = selectable(line.body());
-            bubble.getChildren().add(text);
-            armMenu(bubble, () -> copyRange(text), line.id());
+            Transcript transcript = Transcript.parse(line.body());
+            if (transcript != null) {
+                bubble.getChildren().add(RecordCard.node(transcript, () -> {
+                    if (!picking) {
+                        openRecord(transcript, window());
+                    }
+                }));
+                armMenu(bubble, line.body(), line.id());
+            } else {
+                TextArea text = selectable(line.body());
+                bubble.getChildren().add(text);
+                armMenu(bubble, () -> copyRange(text), line.id());
+            }
             pickId = line.id();
         } else if (file) {
             String filename = line.filename().isEmpty() ? line.body() : line.filename();
@@ -1925,7 +1962,7 @@ public final class MainView {
                 }
             }, mine && line.waiting() > 0, () -> actions.cancelFile(line.id()), line.id());
             pickId = line.id();
-            card = beside(bubble, close);
+            card = beside(bubble, close, selfRight);
         } else {
             Label text = new Label(ding && mine ? dingText(line) : line.body());
             text.setWrapText(true);
@@ -1942,29 +1979,7 @@ public final class MainView {
             mark.setOnAction(event -> actions.showReaders(messageId));
             meta.getChildren().add(mark);
         }
-        VBox block = new VBox(4, card, meta);
-        block.setFillWidth(false);
-        HBox row = new HBox(8);
-        row.setMaxWidth(Double.MAX_VALUE);
-        if (mine) {
-            block.setAlignment(Pos.CENTER_RIGHT);
-            Region spacer = new Region();
-            HBox.setHgrow(spacer, Priority.ALWAYS);
-            row.getChildren().addAll(spacer, block);
-            row.setAlignment(Pos.TOP_RIGHT);
-            return finishPick(row, pickId);
-        }
-        GroupMember member = memberOf(line.from());
-        String color = member == null ? AvatarColors.normalize(null) : member.color();
-        Avatar avatar = member == null ? Avatar.NONE : member.avatar();
-        Portrait portrait = new Portrait(line.from(), color, avatar, 32);
-        portrait.hideDot();
-        Label name = new Label(line.from());
-        name.getStyleClass().add("peer-name");
-        VBox body = new VBox(3, name, block);
-        row.getChildren().addAll(portrait, body);
-        row.setAlignment(Pos.TOP_LEFT);
-        return finishPick(row, pickId);
+        return pack(card, meta, line.from(), pickId, false);
     }
 
     private static String dingText(GroupLine line) {
@@ -2051,11 +2066,7 @@ public final class MainView {
         name.setTextOverrun(OverrunStyle.ELLIPSIS);
         name.setMinWidth(0);
         name.setMaxWidth(150);
-        Label preview = new Label(person.preview);
-        preview.getStyleClass().add("row-preview");
-        preview.setTextOverrun(OverrunStyle.ELLIPSIS);
-        preview.setMinWidth(0);
-        preview.setMaxWidth(160);
+        Label preview = previewLabel(person.preview);
         Label time = new Label(TimeText.list(person.time));
         time.getStyleClass().add("row-time");
         VBox text = new VBox(2, name, preview);
@@ -2066,17 +2077,47 @@ public final class MainView {
         return rowButton(person.username, graphic);
     }
 
+    private static Label previewLabel(String text) {
+        Label preview = new Label(oneLine(text));
+        preview.getStyleClass().add("row-preview");
+        preview.setWrapText(false);
+        preview.setTextOverrun(OverrunStyle.ELLIPSIS);
+        preview.setMinWidth(0);
+        preview.setMaxWidth(160);
+        return preview;
+    }
+
+    private static String oneLine(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        String first = "";
+        boolean more = false;
+        for (String line : text.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1)) {
+            String trimmed = line.strip();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            if (first.isEmpty()) {
+                first = trimmed;
+                continue;
+            }
+            more = true;
+            break;
+        }
+        if (!more || first.endsWith("...") || first.endsWith("…")) {
+            return first;
+        }
+        return first + "...";
+    }
+
     private Button groupRow(Room room) {
         Label name = new Label(room.name);
         name.getStyleClass().add("row-name");
         name.setTextOverrun(OverrunStyle.ELLIPSIS);
         name.setMinWidth(0);
         name.setMaxWidth(150);
-        Label preview = new Label(room.preview);
-        preview.getStyleClass().add("row-preview");
-        preview.setTextOverrun(OverrunStyle.ELLIPSIS);
-        preview.setMinWidth(0);
-        preview.setMaxWidth(160);
+        Label preview = previewLabel(room.preview);
         Label time = new Label(TimeText.list(room.time));
         time.getStyleClass().add("row-time");
         VBox text = new VBox(2, name, preview);
@@ -2182,7 +2223,24 @@ public final class MainView {
         }
         HBox graphic = new HBox(8, faceSlot(portrait), text);
         graphic.setAlignment(Pos.CENTER_LEFT);
-        return rowButton(person.username, graphic);
+        Button button = new Button();
+        button.setGraphic(graphic);
+        button.setMaxWidth(Double.MAX_VALUE);
+        button.setAlignment(Pos.CENTER_LEFT);
+        button.getStyleClass().add("session-row");
+        if (subtitle.isEmpty()) {
+            if (person.username.equals(contactName)) {
+                button.getStyleClass().add("selected");
+            }
+            button.setOnAction(event -> {
+                contactName = person.username;
+                renderLists();
+                renderContact();
+            });
+        } else {
+            button.setOnAction(event -> openPerson(person.username));
+        }
+        return button;
     }
 
     private Button rowButton(String username, HBox graphic) {
@@ -2381,6 +2439,532 @@ public final class MainView {
                 was.length(), fileStatus, read);
     }
 
+    private HBox pack(Node bubble, Node meta, String from, String pickId, boolean dots) {
+        boolean right = self.equals(from);
+        VBox block = new VBox(4, bubble, meta);
+        block.setFillWidth(false);
+        block.setAlignment(right ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT);
+        HBox row = new HBox(8);
+        row.setMaxWidth(Double.MAX_VALUE);
+        Portrait portrait = messageFace(from, dots);
+        if (right) {
+            Region spacer = new Region();
+            HBox.setHgrow(spacer, Priority.ALWAYS);
+            row.getChildren().addAll(spacer, block, portrait);
+            row.setAlignment(Pos.TOP_RIGHT);
+        } else {
+            Label name = new Label(from == null ? "" : from);
+            name.getStyleClass().add("peer-name");
+            VBox body = new VBox(3, name, block);
+            row.getChildren().addAll(portrait, body);
+            row.setAlignment(Pos.TOP_LEFT);
+        }
+        return finishPick(row, pickId);
+    }
+
+    private Portrait messageFace(String username, boolean dots) {
+        String name = username == null ? "" : username;
+        boolean mine = self.equals(name);
+        String color = selfColor;
+        Avatar avatar = selfAvatar;
+        boolean online = true;
+        if (!mine) {
+            Person person = people.get(name);
+            GroupMember member = memberOf(name);
+            if (person != null) {
+                color = person.color;
+                avatar = person.avatar;
+                online = person.online;
+            } else if (member != null) {
+                color = AvatarColors.normalize(member.color());
+                avatar = member.avatar();
+                online = member.online();
+            } else {
+                color = AvatarColors.forName(name);
+                avatar = Avatar.NONE;
+                online = false;
+            }
+        }
+        Portrait portrait = new Portrait(name, color, avatar, 32);
+        if (!dots || mine) {
+            portrait.hideDot();
+        } else {
+            portrait.setOnline(online);
+        }
+        if (mine || isFriend(name)) {
+            portrait.setCursor(Cursor.HAND);
+            portrait.setOnMouseClicked(event -> {
+                if (suppressClick || picking || event.getButton() != MouseButton.PRIMARY || event.isControlDown()) {
+                    return;
+                }
+                event.consume();
+                showProfile(name);
+            });
+        }
+        return portrait;
+    }
+
+    private boolean isFriend(String username) {
+        Person person = people.get(username);
+        return person != null && person.friend;
+    }
+
+    private void showProfile(String username) {
+        if (shell == null) {
+            return;
+        }
+        boolean mine = self.equals(username);
+        if (!mine && !isFriend(username)) {
+            return;
+        }
+        Person person = people.get(username);
+        String color = mine ? selfColor : person == null ? AvatarColors.forName(username) : person.color;
+        Avatar avatar = mine ? selfAvatar : person == null || person.avatar == null ? Avatar.NONE : person.avatar;
+        boolean online = mine || (person != null && person.online);
+        profileCard.show(username, color, avatar, online, mine,
+                () -> {
+                    profileCard.hide();
+                    closeRecords();
+                    openPerson(username);
+                },
+                () -> actions.unfriend(username));
+    }
+
+    private void renderSurface() {
+        boolean contactPage = contacts && !accountOpen;
+        contactPane.setVisible(contactPage);
+        contactPane.setManaged(contactPage);
+        if (chatRow != null) {
+            boolean showChat = !contactPage && !accountOpen;
+            chatRow.setVisible(showChat);
+            chatRow.setManaged(showChat);
+        }
+        if (contactPage) {
+            renderContact();
+        }
+    }
+
+    private void renderContact() {
+        contactPane.getChildren().clear();
+        Person person = people.get(contactName);
+        if (person == null || !person.friend) {
+            return;
+        }
+        Portrait portrait = new Portrait(person.username, person.color, person.avatar, 96);
+        portrait.setOnline(person.online);
+        Label name = new Label(person.username);
+        name.getStyleClass().add("contact-name");
+        Label state = new Label(person.online ? "在线" : "离线");
+        state.getStyleClass().add("thread-status");
+        String username = person.username;
+        Button message = new Button("发消息");
+        message.getStyleClass().add("primary");
+        message.setOnAction(event -> {
+            profileCard.hide();
+            closeRecords();
+            openPerson(username);
+        });
+        Button remove = new Button("删除好友");
+        remove.setOnAction(event -> {
+            if (!Confirms.ask(window(), "删除好友？", "删除")) {
+                return;
+            }
+            actions.unfriend(username);
+        });
+        HBox actions = new HBox(8, message, remove);
+        actions.setAlignment(Pos.CENTER);
+        VBox card = new VBox(12, portrait, name, state, actions);
+        card.setAlignment(Pos.CENTER);
+        card.setMaxWidth(360);
+        contactPane.getChildren().add(card);
+    }
+
+    private void forwardEach() {
+        launchForward(eachTexts(pickedIds()), this::exitPick, window());
+    }
+
+    private void forwardMerge() {
+        String text = mergeText(pickedIds());
+        if (text.isEmpty()) {
+            return;
+        }
+        launchForward(List.of(text), this::exitPick, window());
+    }
+
+    private void forwardSingle(String id) {
+        launchForward(eachTexts(List.of(id)), this::exitPick, window());
+    }
+
+    private List<String> pickedIds() {
+        List<String> ids = new ArrayList<>();
+        if (!selectedGroup.isEmpty()) {
+            for (GroupLine line : groupItems) {
+                if (picked.contains(line.id())) {
+                    ids.add(line.id());
+                }
+            }
+            return ids;
+        }
+        for (Item item : items) {
+            if (picked.contains(item.record.id())) {
+                ids.add(item.record.id());
+            }
+        }
+        return ids;
+    }
+
+    private List<String> eachTexts(List<String> ids) {
+        List<String> texts = new ArrayList<>();
+        for (String id : ids) {
+            String text = eachText(id);
+            if (text != null && !text.isEmpty()) {
+                texts.add(text);
+            }
+        }
+        return texts;
+    }
+
+    private String eachText(String id) {
+        if (!selectedGroup.isEmpty()) {
+            for (GroupLine line : groupItems) {
+                if (!id.equals(line.id()) || !pickable(line.kind())) {
+                    continue;
+                }
+                return eachBody(line.kind(), line.body(), line.filename());
+            }
+            return null;
+        }
+        for (Item item : items) {
+            ChatRecord record = item.record;
+            if (!id.equals(record.id()) || !pickable(record.kind())) {
+                continue;
+            }
+            return eachBody(record.kind(), record.body(), record.filename());
+        }
+        return null;
+    }
+
+    private String mergeText(List<String> ids) {
+        List<String> blocks = new ArrayList<>();
+        for (String id : ids) {
+            String block = quoteBlock(id);
+            if (block != null) {
+                blocks.add(block);
+            }
+        }
+        return String.join("\n\n", blocks);
+    }
+
+    private String quoteBlock(String id) {
+        if (!selectedGroup.isEmpty()) {
+            for (GroupLine line : groupItems) {
+                if (!id.equals(line.id()) || !pickable(line.kind())) {
+                    continue;
+                }
+                return pickBlock(line.from(), line.time(), quoteBody(line.kind(), line.body(), line.filename()));
+            }
+            return null;
+        }
+        for (Item item : items) {
+            ChatRecord record = item.record;
+            if (!id.equals(record.id()) || !pickable(record.kind())) {
+                continue;
+            }
+            return pickBlock(record.from(), record.time(), quoteBody(record.kind(), record.body(), record.filename()));
+        }
+        return null;
+    }
+
+    private static String quoteBody(String kind, String body, String filename) {
+        if ("file".equals(kind)) {
+            String name = filename == null || filename.isEmpty() ? body : filename;
+            return Transcript.fileLine(name == null ? "" : name);
+        }
+        String text = body == null ? "" : body;
+        if (Transcript.parse(text) != null) {
+            return Transcript.indent(text);
+        }
+        return text;
+    }
+
+    private static String eachBody(String kind, String body, String filename) {
+        if ("file".equals(kind)) {
+            String name = filename == null || filename.isEmpty() ? body : filename;
+            return name == null ? "" : name;
+        }
+        return body == null ? "" : body;
+    }
+
+    private void launchForward(List<String> texts, Runnable onDone, Window owner) {
+        List<String> live = new ArrayList<>();
+        if (texts != null) {
+            for (String text : texts) {
+                if (text != null && !text.isEmpty()) {
+                    live.add(text);
+                }
+            }
+        }
+        if (live.isEmpty()) {
+            return;
+        }
+        Window parent = owner == null ? window() : owner;
+        if (parent == null) {
+            return;
+        }
+        forwardTexts = live;
+        forwardDone = onDone;
+        if (forwardWindow == null) {
+            forwardWindow = new ForwardWindow();
+        }
+        forwardWindow.show(parent, forwardTargets(), this::dispatchForward);
+    }
+
+    private List<ForwardWindow.Target> forwardTargets() {
+        List<ForwardWindow.Target> targets = new ArrayList<>();
+        for (Person person : people.values()) {
+            if (person.friend) {
+                targets.add(new ForwardWindow.Target(false, person.username, person.username, person.color,
+                        person.avatar == null ? Avatar.NONE : person.avatar, person.online, List.of()));
+            }
+        }
+        for (Room room : rooms.values()) {
+            if (!room.disbanded) {
+                List<ForwardWindow.Face> faces = new ArrayList<>();
+                for (GroupMember member : room.members) {
+                    Avatar avatar = member.avatar() == null ? Avatar.NONE : member.avatar();
+                    faces.add(new ForwardWindow.Face(member.username(), member.color(), avatar));
+                }
+                targets.add(new ForwardWindow.Target(true, room.id, room.name, AvatarColors.forName(room.name),
+                        Avatar.NONE, false, faces));
+            }
+        }
+        targets.sort(Comparator.comparing(ForwardWindow.Target::group).reversed()
+                .thenComparing(ForwardWindow.Target::label));
+        return targets;
+    }
+
+    private void dispatchForward(List<ForwardWindow.Target> targets) {
+        forwardPending.clear();
+        forwardAlerted.clear();
+        forwardOk = 0;
+        List<String> texts = forwardTexts == null ? List.of() : forwardTexts;
+        if (targets == null) {
+            return;
+        }
+        for (ForwardWindow.Target target : targets) {
+            String key = (target.group() ? "g:" : "u:") + target.id();
+            for (String text : texts) {
+                String id = UUID.randomUUID().toString();
+                forwardPending.put(id, new ForwardShot(key, text));
+                if (target.group()) {
+                    actions.sendGroup(target.id(), text, id);
+                } else {
+                    if (target.id().equals(selected) && selectedGroup.isEmpty()) {
+                        place(new ChatRecord(id, self, target.id(), System.currentTimeMillis(), "text", text,
+                                "", 0L, "", false), false, false);
+                    }
+                    actions.sendText(target.id(), text, id);
+                }
+            }
+        }
+    }
+
+    private void settleForward(String id, boolean ok, boolean alert) {
+        if (id == null) {
+            return;
+        }
+        ForwardShot shot = forwardPending.remove(id);
+        if (shot == null) {
+            return;
+        }
+        if (ok) {
+            forwardOk++;
+            noteForwardPreview(shot);
+        } else if (alert && forwardAlerted.add(shot.key())) {
+            Alerts.show("未送达");
+        }
+        if (!forwardPending.isEmpty()) {
+            return;
+        }
+        Runnable done = forwardDone;
+        forwardDone = null;
+        if (forwardOk > 0 && done != null) {
+            done.run();
+        }
+    }
+
+    private void noteForwardPreview(ForwardShot shot) {
+        if (shot.key() == null || shot.key().length() < 3) {
+            return;
+        }
+        if (shot.key().startsWith("u:")) {
+            String username = shot.key().substring(2);
+            if (username.equals(selected) && selectedGroup.isEmpty()) {
+                return;
+            }
+            Person person = people.get(username);
+            if (person == null) {
+                return;
+            }
+            person.preview = ChatTexts.preview("text", shot.text(), "", true);
+            person.time = System.currentTimeMillis();
+            renderLists();
+            return;
+        }
+        if (!shot.key().startsWith("g:")) {
+            return;
+        }
+        Room room = rooms.get(shot.key().substring(2));
+        if (room == null) {
+            return;
+        }
+        room.preview = ChatTexts.preview("text", shot.text(), "", true);
+        room.time = System.currentTimeMillis();
+        renderLists();
+    }
+
+    public void deliverForward(List<GroupLine> lines) {
+        if (lines == null) {
+            return;
+        }
+        for (GroupLine line : lines) {
+            settleForward(line.id(), true, false);
+        }
+    }
+
+    public void failForward(String id) {
+        settleForward(id, false, false);
+    }
+
+    public void dropFriend(String username) {
+        Person person = people.get(username);
+        profileCard.hideIf(username);
+        for (RecordWindow window : records) {
+            window.hideProfile(username);
+        }
+        if (person == null) {
+            return;
+        }
+        person.friend = false;
+        if ((person.preview == null || person.preview.isEmpty()) && person.time <= 0 && !person.incoming) {
+            people.remove(username);
+            if (username.equals(selected)) {
+                selected = "";
+                items.clear();
+                leavePick();
+            }
+        }
+        if (username.equals(contactName)) {
+            contactName = "";
+        }
+        renderRail();
+        renderLists();
+        renderHeader();
+        renderComposer();
+        renderMessages(false);
+        repaintRecords();
+    }
+
+    private void openRecord(Transcript transcript, Window owner) {
+        if (transcript == null) {
+            return;
+        }
+        Window parent = owner == null ? window() : owner;
+        RecordWindow window = new RecordWindow(parent, transcript, recordHost());
+        records.add(window);
+        window.setOnHidden(() -> records.remove(window));
+        window.show();
+    }
+
+    private RecordWindow.Host recordHost() {
+        return new RecordWindow.Host() {
+            @Override
+            public String selfName() {
+                return self;
+            }
+
+            @Override
+            public boolean friend(String username) {
+                return isFriend(username);
+            }
+
+            @Override
+            public boolean online(String username) {
+                if (self.equals(username)) {
+                    return true;
+                }
+                Person person = people.get(username);
+                return person != null && person.online;
+            }
+
+            @Override
+            public String color(String username) {
+                if (self.equals(username)) {
+                    return selfColor;
+                }
+                Person person = people.get(username);
+                if (person != null) {
+                    return person.color;
+                }
+                return AvatarColors.forName(username);
+            }
+
+            @Override
+            public Avatar avatar(String username) {
+                if (self.equals(username)) {
+                    return selfAvatar;
+                }
+                Person person = people.get(username);
+                if (person != null && person.avatar != null) {
+                    return person.avatar;
+                }
+                return Avatar.NONE;
+            }
+
+            @Override
+            public void openChat(String username) {
+                profileCard.hide();
+                closeRecords();
+                openPerson(username);
+            }
+
+            @Override
+            public void removeFriend(String username) {
+                actions.unfriend(username);
+            }
+
+            @Override
+            public void forward(List<String> texts, Window owner, Runnable onDone) {
+                launchForward(texts, onDone, owner);
+            }
+
+            @Override
+            public void openNested(Transcript transcript, Window owner) {
+                openRecord(transcript, owner);
+            }
+        };
+    }
+
+    private void closeRecords() {
+        List<RecordWindow> open = new ArrayList<>(records);
+        for (RecordWindow window : open) {
+            window.close();
+        }
+    }
+
+    private void repaintRecords() {
+        for (RecordWindow window : records) {
+            window.repaint();
+        }
+    }
+
+    private Window window() {
+        if (thread.getScene() == null) {
+            return null;
+        }
+        return thread.getScene().getWindow();
+    }
+
     private static String extension(String filename) {
         if (filename == null) {
             return "FILE";
@@ -2397,6 +2981,9 @@ public final class MainView {
             ext = ext.substring(0, 4);
         }
         return ext.toUpperCase(Locale.ROOT);
+    }
+
+    private record ForwardShot(String key, String text) {
     }
 
     private static final class Listed {
@@ -2416,8 +3003,8 @@ public final class MainView {
         private final String name;
         private final String role;
         private final boolean disbanded;
-        private final String preview;
-        private final long time;
+        private String preview;
+        private long time;
         private int unread;
         private final List<GroupMember> members;
 
@@ -2530,6 +3117,8 @@ interface ShellActions {
     void reject(String username);
 
     void markRead(String username);
+
+    void unfriend(String username);
 
     void changePassword(String oldPassword, String newPassword);
 

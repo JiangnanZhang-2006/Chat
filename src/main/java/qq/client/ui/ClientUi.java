@@ -130,6 +130,7 @@ public final class ClientUi implements ClientListener, ShellActions {
         if (mainView == null) {
             return;
         }
+        mainView.deliverForward(lines);
         if (history) {
             mainView.showGroupHistory(groupId, lines);
             return;
@@ -181,13 +182,16 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     @Override
-    public void onGroupFail(String message) {
+    public void onGroupFail(String message, String id) {
         pendingCreate = false;
         pendingJoin = "";
         if (readersWindow != null) {
             readersWindow.dingFailed();
         }
         Alerts.show(message);
+        if (mainView != null) {
+            mainView.failForward(id);
+        }
     }
 
     @Override
@@ -328,6 +332,24 @@ public final class ClientUi implements ClientListener, ShellActions {
         mainView.clearIncoming(username);
         if (card != null) {
             mainView.appendLocal(card);
+        }
+    }
+
+    @Override
+    public void onUnfriend(boolean ok, String username, String message) {
+        if (!ok) {
+            Alerts.show(message);
+            return;
+        }
+        if (mainView != null) {
+            mainView.dropFriend(username);
+        }
+    }
+
+    @Override
+    public void onUnfriended(String username) {
+        if (mainView != null) {
+            mainView.dropFriend(username);
         }
     }
 
@@ -614,6 +636,11 @@ public final class ClientUi implements ClientListener, ShellActions {
     @Override
     public void reject(String username) {
         session.reject(username);
+    }
+
+    @Override
+    public void unfriend(String username) {
+        session.unfriend(username);
     }
 
     @Override

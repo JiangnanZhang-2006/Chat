@@ -34,7 +34,7 @@ public interface ClientListener {
 
     void onDirectCard(ChatRecord card);
 
-    void onGroupFail(String message);
+    void onGroupFail(String message, String id);
 
     void onHistory(String username, List<ChatRecord> messages);
 
@@ -61,6 +61,10 @@ public interface ClientListener {
     void onAccept(boolean ok, String username, String color, boolean online, String message, ChatRecord card);
 
     void onReject(boolean ok, String username, String color, String message, ChatRecord card);
+
+    void onUnfriend(boolean ok, String username, String message);
+
+    void onUnfriended(String username);
 
     void onFileStatus(String id, String status, long time);
 

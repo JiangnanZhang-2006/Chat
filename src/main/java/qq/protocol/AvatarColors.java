@@ -20,4 +20,14 @@ public final class AvatarColors {
         }
         return ALL[0];
     }
+
+    public static String forName(String name) {
+        int hash = 0;
+        if (name != null) {
+            for (int index = 0; index < name.length(); index++) {
+                hash = 31 * hash + name.charAt(index);
+            }
+        }
+        return ALL[Math.floorMod(hash, ALL.length)];
+    }
 }
