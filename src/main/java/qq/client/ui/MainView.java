@@ -64,7 +64,7 @@ public final class MainView {
     private final Button fileButton = new Button();
     private final Button send = new Button("发送");
     private final VBox composeBox = new VBox();
-    private final Button membersButton = new Button("成员");
+    private final Button membersButton = new Button("···");
     private final Button deleteGroup = new Button("删除群");
     private final Label endedNotice = new Label("群已解散");
     private final VBox endedBar = new VBox(8);
@@ -155,6 +155,7 @@ public final class MainView {
         composeBox.getStyleClass().add("compose-box");
         composeBox.getChildren().addAll(input, composeTools);
         VBox.setVgrow(input, Priority.ALWAYS);
+        membersButton.setAccessibleText("成员");
         membersButton.setOnAction(event -> {
             if (membersOpen) {
                 closeMembers();
