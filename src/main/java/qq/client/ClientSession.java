@@ -119,7 +119,7 @@ public final class ClientSession {
             Platform.runLater(() -> listener.onFailed("文件名为空"));
             return false;
         }
-        outgoing.put(to, file);
+        outgoing.put(id, file);
         worker(() -> {
             try {
                 send(Msg.of("file_offer")
@@ -128,7 +128,7 @@ public final class ClientSession {
                         .put("length", file.length())
                         .put("id", id));
             } catch (IOException ex) {
-                outgoing.remove(to, file);
+                outgoing.remove(id, file);
                 if (!closed) {
                     Platform.runLater(() -> listener.onFileResult(id, "未送达"));
                 }
@@ -137,22 +137,49 @@ public final class ClientSession {
         return true;
     }
 
-    public void cancelOffer(String to) {
-        outgoing.remove(to);
-        worker(() -> send(Msg.of("file_cancel").put("to", to)));
+    public boolean offerGroupFile(String groupId, File file, String id) {
+        String filename = FileNames.leaf(file.getName());
+        if (filename.isEmpty()) {
+            Platform.runLater(() -> listener.onFailed("文件名为空"));
+            return false;
+        }
+        outgoing.put(id, file);
+        worker(() -> {
+            try {
+                send(Msg.of("group_file")
+                        .put("groupId", groupId)
+                        .put("filename", filename)
+                        .put("length", file.length())
+                        .put("id", id));
+            } catch (IOException ex) {
+                outgoing.remove(id, file);
+                if (!closed) {
+                    Platform.runLater(() -> listener.onGroupFail("未送达"));
+                }
+            }
+        });
+        return true;
     }
 
-    public AtomicBoolean openSave(String from) {
-        return saves.open(from);
+    public void cancelOffer(String id) {
+        worker(() -> send(Msg.of("file_cancel").put("id", id)));
     }
 
-    public void acceptFile(String from, File directory, String filename) {
+    public AtomicBoolean openSave(String id) {
+        return saves.open(id);
+    }
+
+    public void acceptFile(String from, File directory, String filename, String id) {
         String leaf = FileNames.leaf(filename);
-        if (leaf.isEmpty() || directory == null) {
+        if (leaf.isEmpty() || directory == null || id == null || id.isEmpty()) {
             return;
         }
-        incoming.put(from, new SaveTarget(directory, leaf));
-        worker(() -> send(Msg.of("file_accept").put("from", from)));
+        incoming.put(id, new SaveTarget(directory, leaf));
+        worker(() -> send(Msg.of("file_accept").put("from", from).put("id", id)));
+    }
+
+    public void fileStates(String id) {
+        worker(() -> send(Msg.of("group_file_states").put("id", id)));
     }
 
     public void createGroup(String name) {
@@ -326,16 +353,15 @@ public final class ClientSession {
         }
         if ("file_incoming".equals(type)) {
             String from = msg.str("from");
-            var valid = saves.open(from);
             Platform.runLater(() -> listener.onFileIncoming(
-                    msg.str("id"), from, msg.str("filename"), msg.lng("length"), msg.lng("time"), valid, msg.bool("replay")));
+                    msg.str("id"), from, msg.str("filename"), msg.lng("length"), msg.lng("time"), msg.bool("replay")));
             return;
         }
         if ("file_cancel".equals(type)) {
-            String from = msg.str("from");
-            saves.invalidate(from);
-            incoming.remove(from);
-            Platform.runLater(() -> listener.onFileCancel(from));
+            String id = msg.str("id");
+            saves.invalidate(id);
+            incoming.remove(id);
+            Platform.runLater(() -> listener.onFileCancel(id));
             return;
         }
         Platform.runLater(() -> deliver(msg));
@@ -344,13 +370,12 @@ public final class ClientSession {
     private void startTransfer(Msg msg) {
         String transferId = msg.str("transferId");
         long length = msg.lng("length");
-        String peer = msg.str("peer");
         String role = msg.str("role");
         String targetHost = this.host;
         String username = this.self;
+        String id = msg.str("id");
         if ("sender".equals(role)) {
-            File file = outgoing.remove(peer);
-            Platform.runLater(() -> listener.onOutgoingReady(peer));
+            File file = outgoing.get(id);
             if (file == null || username.isEmpty() || targetHost.isEmpty()) {
                 return;
             }
@@ -364,7 +389,7 @@ public final class ClientSession {
         if (!"receiver".equals(role)) {
             return;
         }
-        SaveTarget save = incoming.remove(peer);
+        SaveTarget save = incoming.remove(id);
         if (save == null || username.isEmpty() || targetHost.isEmpty()) {
             return;
         }
@@ -402,6 +427,8 @@ public final class ClientSession {
                     msg.bool("ok"), msg.str("username"), msg.str("color"), msg.str("message"), msg.card());
             case "file_status" -> listener.onFileStatus(msg.str("id"), msg.str("status"), msg.lng("time"));
             case "file_result" -> listener.onFileResult(msg.str("id"), msg.str("message"));
+            case "group_file_states_result" -> listener.onFileStates(
+                    msg.str("id"), msg.str("filename"), msg.names("people"), msg.names("statuses"));
             case "password_result" -> listener.onPasswordResult(msg.bool("ok"), msg.str("message"));
             case "avatar_result" -> listener.onAvatarResult(msg.bool("ok"), msg.str("message"), avatar(msg));
             case "avatar" -> listener.onAvatar(msg.str("username"), avatar(msg));

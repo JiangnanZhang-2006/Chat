@@ -366,6 +366,11 @@ public final class Msg {
         item.put("body", line.body());
         item.put("target", line.target());
         item.put("unread", line.unread());
+        item.put("filename", line.filename());
+        item.put("length", line.length());
+        item.put("fileStatus", line.fileStatus());
+        item.put("pending", line.pending());
+        item.put("waiting", line.waiting());
     }
 
     private static GroupLine readLine(JsonNode item) {
@@ -379,7 +384,12 @@ public final class Msg {
                 text(item, "kind"),
                 text(item, "body"),
                 text(item, "target"),
-                (int) number(item, "unread"));
+                (int) number(item, "unread"),
+                text(item, "filename"),
+                number(item, "length"),
+                text(item, "fileStatus"),
+                (int) number(item, "pending"),
+                (int) number(item, "waiting"));
     }
 
     private static void writeRecord(ObjectNode item, ChatRecord record) {

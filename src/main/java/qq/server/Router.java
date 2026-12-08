@@ -36,7 +36,7 @@ final class Router {
         this.database = database;
         this.online = online;
         this.files = files;
-        this.groups = new GroupHub(database, online);
+        this.groups = new GroupHub(database, online, files);
         this.scheduler = scheduler;
     }
 
@@ -78,7 +78,8 @@ final class Router {
             case "file_accept" -> fileAccept(session, msg);
             case "group_create", "group_rename", "group_invite", "group_accept", "group_reject",
                     "group_leave", "group_kick", "group_admin", "group_disband", "group_hide",
-                    "group_text", "group_open", "group_history", "group_readers", "group_ding" ->
+                    "group_text", "group_file", "group_file_states", "group_open", "group_history",
+                    "group_readers", "group_ding" ->
                     groups.handle(session, msg);
             default -> {
             }
@@ -104,6 +105,10 @@ final class Router {
 
     void onFileStatus(String messageId, String from, String to, String status, boolean alertSender, String alert) {
         try {
+            if (messageId != null && !messageId.isEmpty() && groups.isGroupFile(messageId)) {
+                groups.applyFileStatus(messageId, from, to, status, alertSender, alert);
+                return;
+            }
             if (messageId != null && !messageId.isEmpty()) {
                 database.updateFileStatus(messageId, status);
             }
@@ -398,15 +403,15 @@ final class Router {
                 .put("to", to)
                 .put("filename", filename)
                 .put("length", length));
-        files.offer(session, to, filename, length, id, time);
+        files.offer(session, to, filename, length, id, time, "");
     }
 
     private void fileCancel(Session session, Msg msg) throws SQLException {
-        files.cancel(session, resolveUser(msg.str("to")));
+        files.cancel(session, msg.str("id"));
     }
 
     private void fileAccept(Session session, Msg msg) throws SQLException, IOException {
-        files.accept(session, resolveUser(msg.str("from")));
+        files.accept(session, resolveUser(msg.str("from")), msg.str("id"));
     }
 
     private void offline(String username) {

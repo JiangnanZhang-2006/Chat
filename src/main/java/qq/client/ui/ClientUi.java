@@ -34,6 +34,7 @@ public final class ClientUi implements ClientListener, ShellActions {
     private CreateGroupWindow createWindow;
     private InviteGroupWindow inviteWindow;
     private ReadersWindow readersWindow;
+    private FileStatesWindow fileStatesWindow;
     private boolean pendingCreate;
     private String pendingJoin = "";
     private String inviteGroupId = "";
@@ -338,53 +339,55 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     @Override
-    public void onFileIncoming(String id, String from, String filename, long length, long time, AtomicBoolean valid, boolean replay) {
-        if (valid == null || !valid.get() || mainView == null) {
+    public void onFileIncoming(String id, String from, String filename, long length, long time, boolean replay) {
+        if (mainView == null || replay) {
             return;
         }
         long stamp = time > 0 ? time : System.currentTimeMillis();
-        if (!replay) {
-            mainView.incoming(new ChatRecord(id, from, session.selfName(), stamp, "file", filename, filename, length, "waiting", false));
-        }
-        SaveDirectoryPrompt previous = savePrompts.remove(from);
-        if (previous != null) {
-            previous.close();
-        }
+        mainView.incoming(new ChatRecord(id, from, session.selfName(), stamp, "file", filename, filename, length, "waiting", false));
     }
 
     @Override
-    public void receiveFile(String from, String filename, long length) {
-        if (from == null || from.isEmpty() || filename == null || filename.isEmpty()) {
+    public void receiveFile(String from, String filename, long length, String id) {
+        if (from == null || from.isEmpty() || filename == null || filename.isEmpty() || id == null || id.isEmpty()) {
             return;
         }
-        AtomicBoolean valid = session.openSave(from);
-        SaveDirectoryPrompt previous = savePrompts.remove(from);
+        AtomicBoolean valid = session.openSave(id);
+        SaveDirectoryPrompt previous = savePrompts.remove(id);
         if (previous != null) {
             previous.close();
         }
         SaveDirectoryPrompt prompt = new SaveDirectoryPrompt(filename, length, valid);
-        savePrompts.put(from, prompt);
+        savePrompts.put(id, prompt);
         File directory = prompt.choose(activeWindow());
-        savePrompts.remove(from, prompt);
+        savePrompts.remove(id, prompt);
         if (directory == null || !valid.get()) {
             return;
         }
-        session.acceptFile(from, directory, filename);
+        session.acceptFile(from, directory, filename, id);
     }
 
     @Override
-    public void onFileCancel(String from) {
-        if (from == null || from.isEmpty()) {
+    public void onFileCancel(String id) {
+        if (id == null || id.isEmpty()) {
             for (SaveDirectoryPrompt prompt : List.copyOf(savePrompts.values())) {
                 prompt.close();
             }
             savePrompts.clear();
             return;
         }
-        SaveDirectoryPrompt prompt = savePrompts.get(from);
+        SaveDirectoryPrompt prompt = savePrompts.remove(id);
         if (prompt != null) {
             prompt.close();
         }
+    }
+
+    @Override
+    public void onFileStates(String id, String filename, List<String> people, List<String> statuses) {
+        if (fileStatesWindow == null) {
+            fileStatesWindow = new FileStatesWindow(mainStage);
+        }
+        fileStatesWindow.show(filename, people, statuses);
     }
 
     @Override
@@ -397,13 +400,6 @@ public final class ClientUi implements ClientListener, ShellActions {
         }
         if ("对方不在线".equals(message) || "对方未接收".equals(message) || "传输失败".equals(message)) {
             Alerts.show(message);
-        }
-    }
-
-    @Override
-    public void onOutgoingReady(String peer) {
-        if (mainView != null) {
-            mainView.clearWaiting(peer);
         }
     }
 
@@ -596,8 +592,18 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     @Override
-    public void cancelFile(String to) {
-        session.cancelOffer(to);
+    public void sendGroupFile(String groupId, File file, String id) {
+        session.offerGroupFile(groupId, file, id);
+    }
+
+    @Override
+    public void cancelFile(String id) {
+        session.cancelOffer(id);
+    }
+
+    @Override
+    public void showFileStates(String id) {
+        session.fileStates(id);
     }
 
     @Override
@@ -755,6 +761,9 @@ public final class ClientUi implements ClientListener, ShellActions {
         }
         if (readersWindow != null) {
             readersWindow.close();
+        }
+        if (fileStatesWindow != null) {
+            fileStatesWindow.close();
         }
     }
 

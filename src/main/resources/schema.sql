@@ -76,3 +76,16 @@ CREATE TABLE IF NOT EXISTS group_read (
     username VARCHAR(64) NOT NULL,
     PRIMARY KEY (message_id, username)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS group_file (
+    message_id VARCHAR(64) PRIMARY KEY,
+    filename VARCHAR(255) NOT NULL,
+    file_length BIGINT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS group_file_state (
+    message_id VARCHAR(64) NOT NULL,
+    username VARCHAR(64) NOT NULL,
+    status VARCHAR(32) NOT NULL,
+    PRIMARY KEY (message_id, username)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

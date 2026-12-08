@@ -14,6 +14,7 @@ import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.ScrollEvent;
 import javafx.scene.text.Font;
@@ -88,7 +89,6 @@ public final class MainView {
     private static final String CHAT_ICON = "M3.2 5.4h11.4c1 0 1.8.8 1.8 1.8v5.2c0 1-.8 1.8-1.8 1.8H8.4L4.8 17.6v-3.4H3.2c-1 0-1.8-.8-1.8-1.8V7.2c0-1 .8-1.8 1.8-1.8z";
     private static final String CONTACTS_ICON = "M10 9.3a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2zM4.6 16.6c.5-2.4 2.3-3.7 5.4-3.7s4.9 1.3 5.4 3.7";
     private static final String FOLDER_ICON = "M2.2 7.2h4.4l1.4-2h7.6c.7 0 1.2.5 1.2 1.2v8.2c0 .7-.5 1.2-1.2 1.2H3.4c-.7 0-1.2-.5-1.2-1.2V7.2z";
-    private static final String CLOSE_ICON = "M4.2 4.2l9.6 9.6M13.8 4.2L4.2 13.8";
 
     private final Button chatButton = new Button();
     private final Button contactsButton = new Button();
@@ -102,7 +102,6 @@ public final class MainView {
     private Avatar selfAvatar = Avatar.NONE;
     private String selected = "";
     private String selectedGroup = "";
-    private String waitingPeer = "";
     private boolean contacts;
     private boolean accountOpen;
     private boolean membersOpen;
@@ -132,7 +131,7 @@ public final class MainView {
         input.setPrefRowCount(4);
         input.getStyleClass().add("compose-input");
         OverlayScroll.installText(input);
-        input.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, event -> {
+        input.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
             if (event.getCode() != KeyCode.ENTER || event.isShiftDown()) {
                 return;
             }
@@ -535,7 +534,9 @@ public final class MainView {
             if (!messageId.equals(line.id())) {
                 continue;
             }
-            groupItems.set(index, new GroupLine(line.id(), line.from(), line.time(), line.kind(), line.body(), line.target(), unread));
+            groupItems.set(index, new GroupLine(
+                    line.id(), line.from(), line.time(), line.kind(), line.body(), line.target(), unread,
+                    line.filename(), line.length(), line.fileStatus(), line.pending(), line.waiting()));
             renderMessages(false);
             return;
         }
@@ -651,11 +652,7 @@ public final class MainView {
             return;
         }
         item.undelivered = true;
-        if (peerOf(item.record).equals(waitingPeer)) {
-            waitingPeer = "";
-        }
         renderMessages(false);
-        renderComposer();
     }
 
     public void markRead(List<String> ids) {
@@ -732,29 +729,11 @@ public final class MainView {
     public void fileStatus(String id, String status, long time) {
         Item item = find(id);
         if (item == null) {
-            if (status != null && !"waiting".equals(status)) {
-                waitingPeer = "";
-                renderComposer();
-            }
             return;
         }
         long nextTime = time > 0 ? time : item.record.time();
         item.record = copy(item.record, nextTime, status == null ? "" : status, item.record.read());
-        String peer = peerOf(item.record);
-        if ("waiting".equals(status) && self.equals(item.record.from())) {
-            waitingPeer = peer;
-        } else if (peer.equals(waitingPeer)) {
-            waitingPeer = "";
-        }
         renderMessages(false);
-        renderComposer();
-    }
-
-    public void clearWaiting(String peer) {
-        if (peer != null && peer.equals(waitingPeer)) {
-            waitingPeer = "";
-            renderComposer();
-        }
     }
 
     private void markFriends(Map<String, Person> next, List<PersonView> friends, boolean friend, boolean incoming) {
@@ -890,22 +869,26 @@ public final class MainView {
     }
 
     private void onFileButton() {
-        if (selected.isEmpty()) {
+        if (!selectedGroup.isEmpty()) {
+            Room room = rooms.get(selectedGroup);
+            if (room == null || room.disbanded) {
+                return;
+            }
+            File file = chooseFile();
+            if (file == null) {
+                return;
+            }
+            actions.sendGroupFile(selectedGroup, file, UUID.randomUUID().toString());
             return;
         }
-        if (selected.equals(waitingPeer)) {
-            String peer = waitingPeer;
-            waitingPeer = "";
-            renderComposer();
-            actions.cancelFile(peer);
+        if (selected.isEmpty()) {
             return;
         }
         Person person = people.get(selected);
         if (person == null || !person.friend) {
             return;
         }
-        FileChooser chooser = new FileChooser();
-        File file = chooser.showOpenDialog(fileButton.getScene() == null ? null : fileButton.getScene().getWindow());
+        File file = chooseFile();
         if (file == null) {
             return;
         }
@@ -914,12 +897,15 @@ public final class MainView {
             return;
         }
         String id = UUID.randomUUID().toString();
-        waitingPeer = selected;
         ChatRecord record = new ChatRecord(id, self, selected, System.currentTimeMillis(), "file", filename, filename,
                 file.length(), "waiting", false);
         place(record, false, false);
-        renderComposer();
         actions.sendFile(selected, file, id);
+    }
+
+    private File chooseFile() {
+        FileChooser chooser = new FileChooser();
+        return chooser.showOpenDialog(fileButton.getScene() == null ? null : fileButton.getScene().getWindow());
     }
 
     private void buildThread() {
@@ -1087,11 +1073,11 @@ public final class MainView {
         boolean composing = personChat || live;
         composeBox.setVisible(composing);
         composeBox.setManaged(composing);
-        fileButton.setVisible(personChat);
-        fileButton.setManaged(personChat);
-        boolean waiting = personChat && selected.equals(waitingPeer);
-        fileButton.setGraphic(toolIcon(waiting ? CLOSE_ICON : FOLDER_ICON));
-        fileButton.setAccessibleText(waiting ? "取消" : "文件");
+        boolean files = personChat || live;
+        fileButton.setVisible(files);
+        fileButton.setManaged(files);
+        fileButton.setGraphic(toolIcon(FOLDER_ICON));
+        fileButton.setAccessibleText("文件");
         boolean ended = group && room.disbanded;
         endedBar.setVisible(ended);
         endedBar.setManaged(ended);
@@ -1127,16 +1113,26 @@ public final class MainView {
         }
         if (stick) {
             javafx.application.Platform.runLater(() -> {
-                ScrollPane scroll = (ScrollPane) threadCenter.getChildren().get(0);
-                scroll.setVvalue(1);
+                ScrollPane scroll = messageScroll();
+                if (scroll != null) {
+                    scroll.setVvalue(1);
+                }
             });
         }
     }
 
+    private ScrollPane messageScroll() {
+        if (threadCenter.getChildren().isEmpty() || !(threadCenter.getChildren().get(0) instanceof ScrollPane scroll)) {
+            return null;
+        }
+        return scroll;
+    }
+
+
     private HBox line(Item item) {
         ChatRecord record = item.record;
         boolean mine = self.equals(record.from());
-        VBox bubble = bubble(item, mine);
+        Node bubble = bubble(item, mine);
         VBox block = new VBox(4, bubble, meta(item, mine));
         block.setFillWidth(false);
         HBox row = new HBox(8);
@@ -1163,38 +1159,19 @@ public final class MainView {
         return row;
     }
 
-    private VBox bubble(Item item, boolean mine) {
+    private Node bubble(Item item, boolean mine) {
         ChatRecord record = item.record;
         VBox box = new VBox(8);
         box.getStyleClass().add(mine ? "bubble-mine" : "bubble-other");
         box.setMaxWidth(280);
         if ("file".equals(record.kind())) {
-            Label name = new Label(record.filename());
-            name.getStyleClass().add("file-name");
-            name.setWrapText(true);
-            Label sub = new Label(item.undelivered ? "未送达" : ChatTexts.fileLine(record.fileStatus(), record.length(), mine));
-            sub.getStyleClass().add("file-sub");
-            StackPane art = new StackPane();
-            art.getStyleClass().add("file-art");
-            art.setMinHeight(92);
-            Label ext = new Label(extension(record.filename()));
-            ext.getStyleClass().add("file-ext");
-            art.getChildren().add(ext);
-            box.getChildren().addAll(name, sub, art);
-            if (!mine && "waiting".equals(record.fileStatus()) && !item.undelivered) {
-                name.setMouseTransparent(true);
-                sub.setMouseTransparent(true);
-                art.setMouseTransparent(true);
-                box.setCursor(Cursor.HAND);
-                box.setOnMouseClicked(event -> {
-                    if (event.getButton() != MouseButton.PRIMARY || event.isControlDown()) {
-                        return;
-                    }
-                    actions.receiveFile(record.from(), record.filename(), record.length());
-                });
-            }
-            armMenu(box, record.filename());
-            return box;
+            boolean receive = !mine && "waiting".equals(record.fileStatus()) && !item.undelivered;
+            boolean cancel = mine && "waiting".equals(record.fileStatus()) && !item.undelivered;
+            String sub = item.undelivered ? "未送达" : ChatTexts.fileLine(record.fileStatus(), record.length(), mine);
+            Button close = fillFile(box, record.filename(), sub, receive,
+                    () -> actions.receiveFile(record.from(), record.filename(), record.length(), record.id()),
+                    cancel, () -> actions.cancelFile(record.id()));
+            return beside(box, close);
         }
         if ("text".equals(record.kind())) {
             TextArea text = selectable(ChatTexts.cardBody(record.kind(), record.body(), mine));
@@ -1299,6 +1276,60 @@ public final class MainView {
         return all == null ? "" : all;
     }
 
+    private Button fillFile(VBox box, String filename, String sub, boolean open, Runnable onOpen, boolean cancel, Runnable onCancel) {
+        Label name = new Label(filename == null ? "" : filename);
+        name.getStyleClass().add("file-name");
+        name.setWrapText(true);
+        Label status = new Label(sub == null ? "" : sub);
+        status.getStyleClass().add("file-sub");
+        StackPane art = new StackPane();
+        art.getStyleClass().add("file-art");
+        art.setMinHeight(92);
+        Label ext = new Label(extension(filename));
+        ext.getStyleClass().add("file-ext");
+        art.getChildren().add(ext);
+        box.getChildren().addAll(name, status, art);
+        if (open) {
+            name.setMouseTransparent(true);
+            status.setMouseTransparent(true);
+            ext.setMouseTransparent(true);
+            art.setMouseTransparent(true);
+            box.setCursor(Cursor.HAND);
+            box.setOnMouseClicked(event -> {
+                if (event.getButton() != MouseButton.PRIMARY || event.isControlDown()) {
+                    return;
+                }
+                onOpen.run();
+            });
+        }
+        armMenu(box, filename);
+        if (!cancel) {
+            return null;
+        }
+        Button close = new Button("×");
+        close.getStyleClass().add("file-cancel");
+        close.setFocusTraversable(false);
+        close.setAccessibleText("取消");
+        close.setMinSize(Button.USE_PREF_SIZE, Button.USE_PREF_SIZE);
+        close.setMaxSize(Button.USE_PREF_SIZE, Button.USE_PREF_SIZE);
+        close.setOnMouseClicked(event -> {
+            event.consume();
+            if (event.getButton() != MouseButton.PRIMARY || event.isControlDown()) {
+                onCancel.run();
+            }
+        });
+        return close;
+    }
+
+    private Node beside(VBox card, Button close) {
+        if (close == null) {
+            return card;
+        }
+        HBox row = new HBox(6, close, card);
+        row.setAlignment(Pos.BOTTOM_LEFT);
+        return row;
+    }
+
     private void armMenu(Node bubble, Supplier<String> text) {
         bubble.addEventFilter(ContextMenuEvent.CONTEXT_MENU_REQUESTED, event -> {
             String value = text.get();
@@ -1335,14 +1366,30 @@ public final class MainView {
             return label;
         }
         boolean ding = "ding".equals(line.kind());
-        boolean mine = self.equals(line.from()) && ("text".equals(line.kind()) || ding);
+        boolean file = "file".equals(line.kind());
+        boolean mine = self.equals(line.from()) && ("text".equals(line.kind()) || ding || file);
         VBox bubble = new VBox(8);
         bubble.getStyleClass().add(mine ? "bubble-mine" : "bubble-other");
         bubble.setMaxWidth(280);
+        Node card = bubble;
         if ("text".equals(line.kind())) {
             TextArea text = selectable(line.body());
             bubble.getChildren().add(text);
             armMenu(bubble, () -> copyRange(text));
+        } else if (file) {
+            String filename = line.filename().isEmpty() ? line.body() : line.filename();
+            String sub = mine
+                    ? ChatTexts.groupFileSummary(line.pending())
+                    : ChatTexts.fileLine(line.fileStatus(), line.length(), false);
+            boolean receive = !mine && "waiting".equals(line.fileStatus());
+            Button close = fillFile(bubble, filename, sub, mine || receive, () -> {
+                if (mine) {
+                    actions.showFileStates(line.id());
+                } else {
+                    actions.receiveFile(line.from(), filename, line.length(), line.id());
+                }
+            }, mine && line.waiting() > 0, () -> actions.cancelFile(line.id()));
+            card = beside(bubble, close);
         } else {
             Label text = new Label(ding && mine ? dingText(line) : line.body());
             text.setWrapText(true);
@@ -1359,7 +1406,7 @@ public final class MainView {
             mark.setOnAction(event -> actions.showReaders(messageId));
             meta.getChildren().add(mark);
         }
-        VBox block = new VBox(4, bubble, meta);
+        VBox block = new VBox(4, card, meta);
         block.setFillWidth(false);
         HBox row = new HBox(8);
         row.setMaxWidth(Double.MAX_VALUE);
@@ -1644,6 +1691,7 @@ public final class MainView {
         return line;
     }
 
+
     private static StackPane toolIcon(String content) {
         SVGPath path = new SVGPath();
         path.setContent(content);
@@ -1910,9 +1958,13 @@ interface ShellActions {
 
     void sendFile(String to, File file, String id);
 
-    void cancelFile(String to);
+    void sendGroupFile(String groupId, File file, String id);
 
-    void receiveFile(String from, String filename, long length);
+    void cancelFile(String id);
+
+    void showFileStates(String id);
+
+    void receiveFile(String from, String filename, long length, String id);
 
     void accept(String username);
 

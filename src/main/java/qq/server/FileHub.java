@@ -30,13 +30,14 @@ final class FileHub {
         }
     }
 
-    void offer(Session session, String to, String filename, long length, String messageId, long time) {
+    void offer(Session session, String to, String filename, long length, String messageId, long time, String groupId) {
         String from = session.username();
         String name = baseName(filename);
-        Invite invite = new Invite(name, length, messageId, time);
-        Invite previous = invites.put(new InviteKey(from, to), invite);
-        if (previous != null) {
-            log.onFileStatus(previous.messageId(), from, to, "cancelled", false, "");
+        String room = groupId == null ? "" : groupId;
+        Invite invite = new Invite(name, length, messageId, time, from, room);
+        invites.put(new InviteKey(messageId, to), invite);
+        if (!room.isEmpty()) {
+            return;
         }
         Session target = online.get(to);
         if (target != null && invite.claimPrompt()) {
@@ -49,19 +50,45 @@ final class FileHub {
         }
     }
 
-    void cancel(Session session, String to) {
-        Invite invite = invites.remove(new InviteKey(session.username(), to));
-        if (invite == null) {
+    void cancel(Session session, String messageId) {
+        if (messageId == null || messageId.isEmpty()) {
             return;
         }
-        log.onFileStatus(invite.messageId(), session.username(), to, "cancelled", false, "");
-        online.send(to, Msg.of("file_cancel").put("from", session.username()));
+        String me = session.username();
+        for (InviteKey key : new ArrayList<>(invites.keySet())) {
+            if (!messageId.equals(key.messageId())) {
+                continue;
+            }
+            Invite invite = invites.get(key);
+            if (invite == null || !me.equals(invite.sender())) {
+                continue;
+            }
+            if (invites.remove(key, invite)) {
+                log.onFileStatus(messageId, me, key.to(), "cancelled", false, "");
+                online.send(key.to(), Msg.of("file_cancel").put("from", me).put("id", messageId));
+            }
+        }
     }
 
-    void accept(Session session, String from) throws IOException {
-        Invite invite = invites.remove(new InviteKey(from, session.username()));
-        if (invite == null) {
-            Wire.send(session.out(), Msg.of("file_result").put("message", "对方未接收"));
+    void dropMember(String groupId, String username) {
+        if (groupId == null || groupId.isEmpty() || username == null || username.isEmpty()) {
+            return;
+        }
+        for (InviteKey key : new ArrayList<>(invites.keySet())) {
+            Invite invite = invites.get(key);
+            if (invite == null || !username.equals(key.to()) || !groupId.equals(invite.groupId())) {
+                continue;
+            }
+            if (invites.remove(key, invite)) {
+                log.onFileStatus(key.messageId(), invite.sender(), username, "unreceived", false, "");
+            }
+        }
+    }
+
+    void accept(Session session, String from, String messageId) throws IOException {
+        Invite invite = invites.remove(new InviteKey(messageId, session.username()));
+        if (invite == null || from == null || !from.equals(invite.sender())) {
+            Wire.send(session.out(), Msg.of("file_result").put("id", messageId).put("message", "对方未接收"));
             return;
         }
         if (!online.isOnline(from)) {
@@ -76,12 +103,14 @@ final class FileHub {
                 .put("transferId", transferId)
                 .put("filename", invite.filename())
                 .put("length", invite.length())
+                .put("id", invite.messageId())
                 .put("peer", session.username())
                 .put("role", "sender"));
         Wire.send(session.out(), Msg.of("file_ready")
                 .put("transferId", transferId)
                 .put("filename", invite.filename())
                 .put("length", invite.length())
+                .put("id", invite.messageId())
                 .put("peer", from)
                 .put("role", "receiver"));
     }
@@ -97,16 +126,18 @@ final class FileHub {
     void onUserLeft(String username) {
         List<InviteKey> keys = new ArrayList<>(invites.keySet());
         for (InviteKey key : keys) {
-            if (username.equals(key.from())) {
-                Invite invite = invites.remove(key);
-                if (invite != null) {
-                    log.onFileStatus(invite.messageId(), key.from(), key.to(), "sender_left", false, "");
-                    online.send(key.to(), Msg.of("file_cancel").put("from", username));
+            Invite invite = invites.get(key);
+            if (invite == null) {
+                continue;
+            }
+            if (username.equals(invite.sender())) {
+                if (invites.remove(key, invite)) {
+                    log.onFileStatus(key.messageId(), invite.sender(), key.to(), "sender_left", false, "");
+                    online.send(key.to(), Msg.of("file_cancel").put("from", username).put("id", key.messageId()));
                 }
-            } else if (username.equals(key.to())) {
-                Invite invite = invites.remove(key);
-                if (invite != null) {
-                    log.onFileStatus(invite.messageId(), key.from(), key.to(), "unreceived", true, "对方未接收");
+            } else if (username.equals(key.to()) && invite.groupId().isEmpty()) {
+                if (invites.remove(key, invite)) {
+                    log.onFileStatus(key.messageId(), invite.sender(), key.to(), "unreceived", true, "对方未接收");
                 }
             }
         }
@@ -130,11 +161,11 @@ final class FileHub {
                 continue;
             }
             Invite invite = entry.getValue();
-            if (!invite.claimPrompt()) {
+            if (!invite.groupId().isEmpty() || !invite.claimPrompt()) {
                 continue;
             }
             try {
-                Wire.send(session.out(), incoming(key.from(), invite, true));
+                Wire.send(session.out(), incoming(invite.sender(), invite, true));
             } catch (IOException ex) {
                 invite.releasePrompt();
                 session.closeSocket();
@@ -181,7 +212,7 @@ final class FileHub {
         return filename.substring(cut + 1);
     }
 
-    private record InviteKey(String from, String to) {
+    private record InviteKey(String messageId, String to) {
     }
 
     private static Msg incoming(String from, Invite invite, boolean replay) {
@@ -199,13 +230,17 @@ final class FileHub {
         private final long length;
         private final String messageId;
         private final long time;
+        private final String sender;
+        private final String groupId;
         private boolean prompted;
 
-        private Invite(String filename, long length, String messageId, long time) {
+        private Invite(String filename, long length, String messageId, long time, String sender, String groupId) {
             this.filename = filename;
             this.length = length;
             this.messageId = messageId;
             this.time = time;
+            this.sender = sender;
+            this.groupId = groupId == null ? "" : groupId;
         }
 
         private String filename() {
@@ -222,6 +257,14 @@ final class FileHub {
 
         private long time() {
             return time;
+        }
+
+        private String sender() {
+            return sender;
+        }
+
+        private String groupId() {
+            return groupId;
         }
 
         private synchronized boolean claimPrompt() {

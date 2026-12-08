@@ -48,6 +48,20 @@ public final class ChatTexts {
         };
     }
 
+    public static String groupFileSummary(int pending) {
+        if (pending <= 0) {
+            return "全部已接收";
+        }
+        return pending + "人未接收";
+    }
+
+    public static String fileState(String status) {
+        if ("done".equals(status)) {
+            return "已接收";
+        }
+        return fileLine(status, 0, true);
+    }
+
     public static String size(long length) {
         if (length < 1024) {
             return length + " B";

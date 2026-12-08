@@ -271,6 +271,19 @@
     -fx-stroke-line-join: round;
 }
 
+.root .button.file-cancel,
+.root .button.file-cancel:hover,
+.root .button.file-cancel:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-border-color: transparent;
+    -fx-text-fill: -qq-muted;
+    -fx-font-size: 16px;
+    -fx-padding: 2 4 2 4;
+    -fx-border-width: 0;
+    -fx-cursor: hand;
+}
+
 .root .button.send,
 .root .button.send:hover,
 .root .button.send:focused {

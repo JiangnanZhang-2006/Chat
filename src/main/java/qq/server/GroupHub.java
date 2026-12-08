@@ -22,11 +22,13 @@ final class GroupHub {
     private final Database database;
     private final GroupDatabase groups;
     private final OnlineTable online;
+    private final FileHub files;
 
-    GroupHub(Database database, OnlineTable online) {
+    GroupHub(Database database, OnlineTable online, FileHub files) {
         this.database = database;
         this.groups = new GroupDatabase(database);
         this.online = online;
+        this.files = files;
     }
 
     List<String> companions(String username) throws SQLException {
@@ -46,6 +48,8 @@ final class GroupHub {
             case "group_disband" -> disband(session, msg.str("groupId"));
             case "group_hide" -> hide(session, msg.str("groupId"));
             case "group_text" -> text(session, msg.str("groupId"), msg.str("id"), msg.str("text"));
+            case "group_file" -> file(session, msg);
+            case "group_file_states" -> fileStates(session, msg.str("id"));
             case "group_open" -> open(session, msg.str("groupId"));
             case "group_history" -> history(session, msg.str("groupId"));
             case "group_readers" -> readers(session, msg.str("id"));
@@ -219,6 +223,7 @@ final class GroupHub {
             return;
         }
         groups.leave(groupId, session.username(), System.currentTimeMillis());
+        releaseFiles(groupId, session.username());
         gone(session.username(), groupId);
         note(groupId, session.username(), session.username() + "退出了群");
         publish(groupId);
@@ -241,6 +246,7 @@ final class GroupHub {
             return;
         }
         groups.leave(groupId, other, System.currentTimeMillis());
+        releaseFiles(groupId, other);
         gone(other, groupId);
         note(groupId, session.username(), other + "被移出群");
         publish(groupId);
@@ -320,6 +326,100 @@ final class GroupHub {
         publish(groupId);
     }
 
+    private void file(Session session, Msg msg) throws SQLException, IOException {
+        String groupId = msg.str("groupId");
+        GroupDatabase.Seat seat = current(session.username(), groupId);
+        if (seat == null) {
+            fail(session, "没有权限");
+            return;
+        }
+        if (groups.disbanded(groupId)) {
+            fail(session, "群已解散");
+            return;
+        }
+        String name = FileHub.baseName(msg.str("filename"));
+        long length = msg.lng("length");
+        if (name.isEmpty() || length < 0) {
+            fail(session, "未送达");
+            return;
+        }
+        String id = msg.str("id");
+        if (id.isEmpty()) {
+            id = UUID.randomUUID().toString();
+        }
+        long time = System.currentTimeMillis();
+        List<String> recipients = new ArrayList<>();
+        for (GroupDatabase.Seat member : groups.seats(groupId)) {
+            if (member.left() != 0 || member.hidden() || session.username().equals(member.username())) {
+                continue;
+            }
+            recipients.add(member.username());
+        }
+        groups.insertFile(id, groupId, session.username(), time, name, length, recipients);
+        for (String recipient : recipients) {
+            files.offer(session, recipient, name, length, id, time, groupId);
+        }
+        pushFile(groupId, id);
+    }
+
+    private void fileStates(Session session, String id) throws SQLException, IOException {
+        GroupDatabase.StoredLine stored = groups.line(id);
+        if (stored == null || !"file".equals(stored.kind()) || !session.username().equals(stored.from())) {
+            return;
+        }
+        String groupId = groups.groupOfLine(id);
+        if (current(session.username(), groupId) == null) {
+            return;
+        }
+        List<String> people = new ArrayList<>();
+        List<String> statuses = new ArrayList<>();
+        for (GroupDatabase.FileState state : groups.fileStates(id)) {
+            people.add(state.username());
+            statuses.add(state.status());
+        }
+        Wire.send(session.out(), Msg.of("group_file_states_result")
+                .put("id", id)
+                .put("filename", groups.fileName(id))
+                .putNames("people", people)
+                .putNames("statuses", statuses));
+    }
+
+    void applyFileStatus(String messageId, String from, String to, String status, boolean alertSender, String alert)
+            throws SQLException {
+        groups.setFileState(messageId, to, status);
+        pushFile(groups.groupOfLine(messageId), messageId);
+        if (alertSender && alert != null && !alert.isEmpty()) {
+            online.send(from, Msg.of("file_result").put("message", alert).put("id", messageId == null ? "" : messageId));
+        }
+    }
+
+    boolean isGroupFile(String messageId) throws SQLException {
+        return groups.isGroupFile(messageId);
+    }
+
+    private void releaseFiles(String groupId, String username) throws SQLException {
+        files.dropMember(groupId, username);
+        for (String id : groups.takeWaiting(groupId, username)) {
+            pushFile(groupId, id);
+        }
+    }
+
+    private void pushFile(String groupId, String messageId) throws SQLException {
+        GroupDatabase.StoredLine stored = groups.line(messageId);
+        if (stored == null || groupId == null || groupId.isEmpty()) {
+            return;
+        }
+        online.send(stored.from(), Msg.of("group_line")
+                .put("groupId", groupId)
+                .putLines(List.of(groups.toLine(stored, stored.from()))));
+        for (GroupDatabase.FileState state : groups.fileStates(messageId)) {
+            online.send(state.username(), Msg.of("group_line")
+                    .put("groupId", groupId)
+                    .putLines(List.of(groups.toLine(stored, state.username()))));
+        }
+        publish(groupId);
+    }
+
     private void open(Session session, String groupId) throws SQLException, IOException {
         if (current(session.username(), groupId) == null) {
             return;
@@ -345,7 +445,7 @@ final class GroupHub {
         }
         List<GroupLine> lines = new ArrayList<>();
         for (GroupDatabase.StoredLine stored : groups.history(groupId, session.username())) {
-            lines.add(groups.toLine(stored));
+            lines.add(groups.toLine(stored, session.username()));
         }
         Wire.send(session.out(), Msg.of("group_history_result").put("groupId", groupId).putLines(lines));
     }
@@ -383,7 +483,7 @@ final class GroupHub {
         for (String username : unread) {
             GroupDatabase.StoredLine ding = groups.insertLine(
                     UUID.randomUUID().toString(), groupId, session.username(), now, "ding", "提醒你查看", username);
-            GroupLine line = groups.toLine(ding);
+            GroupLine line = groups.toLine(ding, "");
             mine.add(line);
             online.send(username, Msg.of("group_line").put("groupId", groupId).putLines(List.of(line)));
             sendView(username, groupId);
@@ -427,7 +527,7 @@ final class GroupHub {
     }
 
     private void broadcastLine(String groupId, GroupDatabase.StoredLine stored, String only) throws SQLException, IOException {
-        GroupLine line = groups.toLine(stored);
+        GroupLine line = groups.toLine(stored, "");
         for (GroupDatabase.Seat seat : groups.seats(groupId)) {
             if (seat.left() != 0 || seat.hidden()) {
                 continue;
@@ -509,6 +609,9 @@ final class GroupHub {
     private static String previewOf(GroupDatabase.StoredLine line, String viewer) {
         if ("ding".equals(line.kind()) && viewer.equals(line.from()) && !line.target().isEmpty()) {
             return "提醒" + line.target() + "查看";
+        }
+        if ("file".equals(line.kind())) {
+            return "[文件] " + line.body();
         }
         return line.body();
     }

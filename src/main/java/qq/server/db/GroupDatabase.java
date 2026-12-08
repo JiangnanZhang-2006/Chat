@@ -11,10 +11,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class GroupDatabase {
+    private static final String FILE_VISIBLE =
+            " AND (kind <> 'file' OR from_username = ? OR EXISTS ("
+                    + "SELECT 1 FROM group_file_state s WHERE s.message_id = group_message.id AND s.username = ?)) ";
+
     public record Seat(String username, String role, long joined, long left, boolean hidden, long lastRead) {
     }
 
     public record StoredLine(String id, String from, long time, String kind, String body, String target) {
+    }
+
+    public record FileState(String username, String status) {
     }
 
     private final Database database;
@@ -307,10 +314,13 @@ public final class GroupDatabase {
                      "SELECT id, group_id, from_username, time_ms, kind, body, target_username FROM group_message "
                              + "WHERE group_id = ? AND (target_username IS NULL OR target_username = ? "
                              + "OR (kind = 'ding' AND from_username = ?)) "
+                             + FILE_VISIBLE
                              + "ORDER BY time_ms ASC, id ASC")) {
             statement.setString(1, groupId);
             statement.setString(2, viewer);
             statement.setString(3, viewer);
+            statement.setString(4, viewer);
+            statement.setString(5, viewer);
             try (ResultSet rs = statement.executeQuery()) {
                 List<StoredLine> lines = new ArrayList<>();
                 while (rs.next()) {
@@ -327,10 +337,13 @@ public final class GroupDatabase {
                      "SELECT id, group_id, from_username, time_ms, kind, body, target_username FROM group_message "
                              + "WHERE group_id = ? AND (target_username IS NULL OR target_username = ? "
                              + "OR (kind = 'ding' AND from_username = ?)) "
+                             + FILE_VISIBLE
                              + "ORDER BY time_ms DESC, id DESC LIMIT 1")) {
             statement.setString(1, groupId);
             statement.setString(2, viewer);
             statement.setString(3, viewer);
+            statement.setString(4, viewer);
+            statement.setString(5, viewer);
             try (ResultSet rs = statement.executeQuery()) {
                 if (!rs.next()) {
                     return null;
@@ -349,12 +362,15 @@ public final class GroupDatabase {
              PreparedStatement statement = connection.prepareStatement(
                      "SELECT COUNT(*) FROM group_message WHERE group_id = ? AND time_ms > ? AND time_ms >= ? "
                              + "AND (target_username IS NULL OR target_username = ?) "
-                             + "AND from_username <> ?")) {
+                             + "AND from_username <> ? "
+                             + "AND (kind <> 'file' OR EXISTS (SELECT 1 FROM group_file_state s "
+                             + "WHERE s.message_id = group_message.id AND s.username = ?))")) {
             statement.setString(1, groupId);
             statement.setLong(2, seat.lastRead);
             statement.setLong(3, seat.joined);
             statement.setString(4, username);
             statement.setString(5, username);
+            statement.setString(6, username);
             try (ResultSet rs = statement.executeQuery()) {
                 if (!rs.next()) {
                     return 0;
@@ -452,9 +468,198 @@ public final class GroupDatabase {
         return seat.joined <= line.time;
     }
 
-    public GroupLine toLine(StoredLine stored) throws SQLException {
+    public GroupLine toLine(StoredLine stored, String viewer) throws SQLException {
         int unread = "text".equals(stored.kind) ? unreadCount(stored.id) : 0;
-        return new GroupLine(stored.id, stored.from, stored.time, stored.kind, stored.body, stored.target, unread);
+        if (!"file".equals(stored.kind)) {
+            return new GroupLine(stored.id, stored.from, stored.time, stored.kind, stored.body, stored.target, unread);
+        }
+        String filename = stored.body;
+        long length = 0L;
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT filename, file_length FROM group_file WHERE message_id = ?")) {
+            statement.setString(1, stored.id);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (rs.next()) {
+                    filename = rs.getString("filename");
+                    length = rs.getLong("file_length");
+                }
+            }
+        }
+        if (viewer != null && viewer.equals(stored.from)) {
+            return new GroupLine(
+                    stored.id, stored.from, stored.time, stored.kind, stored.body, stored.target, unread,
+                    filename, length, "", countPending(stored.id), countWaiting(stored.id));
+        }
+        return new GroupLine(
+                stored.id, stored.from, stored.time, stored.kind, stored.body, stored.target, unread,
+                filename, length, fileStatus(stored.id, viewer), 0, 0);
+    }
+
+    public boolean isGroupFile(String messageId) throws SQLException {
+        if (messageId == null || messageId.isEmpty()) {
+            return false;
+        }
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT message_id FROM group_file WHERE message_id = ?")) {
+            statement.setString(1, messageId);
+            try (ResultSet rs = statement.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    public void insertFile(String id, String groupId, String from, long time, String filename, long length,
+                           List<String> recipients) throws SQLException {
+        try (Connection connection = database.connect()) {
+            connection.setAutoCommit(false);
+            try {
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "INSERT INTO group_message (id, group_id, from_username, time_ms, kind, body, target_username) "
+                                + "VALUES (?, ?, ?, ?, 'file', ?, NULL)")) {
+                    statement.setString(1, id);
+                    statement.setString(2, groupId);
+                    statement.setString(3, from);
+                    statement.setLong(4, time);
+                    statement.setString(5, filename);
+                    statement.executeUpdate();
+                }
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "INSERT INTO group_file (message_id, filename, file_length) VALUES (?, ?, ?)")) {
+                    statement.setString(1, id);
+                    statement.setString(2, filename);
+                    statement.setLong(3, length);
+                    statement.executeUpdate();
+                }
+                if (recipients != null) {
+                    try (PreparedStatement statement = connection.prepareStatement(
+                            "INSERT INTO group_file_state (message_id, username, status) VALUES (?, ?, 'waiting')")) {
+                        for (String username : recipients) {
+                            statement.setString(1, id);
+                            statement.setString(2, username);
+                            statement.addBatch();
+                        }
+                        statement.executeBatch();
+                    }
+                }
+                connection.commit();
+            } catch (SQLException ex) {
+                connection.rollback();
+                throw ex;
+            }
+        }
+    }
+
+    public void setFileState(String messageId, String username, String status) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE group_file_state SET status = ? WHERE message_id = ? AND username = ?")) {
+            statement.setString(1, status);
+            statement.setString(2, messageId);
+            statement.setString(3, username);
+            statement.executeUpdate();
+        }
+    }
+
+    public List<FileState> fileStates(String messageId) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT username, status FROM group_file_state WHERE message_id = ? ORDER BY username")) {
+            statement.setString(1, messageId);
+            try (ResultSet rs = statement.executeQuery()) {
+                List<FileState> states = new ArrayList<>();
+                while (rs.next()) {
+                    states.add(new FileState(rs.getString("username"), rs.getString("status")));
+                }
+                return states;
+            }
+        }
+    }
+
+    public String fileName(String messageId) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT filename FROM group_file WHERE message_id = ?")) {
+            statement.setString(1, messageId);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    return "";
+                }
+                String name = rs.getString("filename");
+                return name == null ? "" : name;
+            }
+        }
+    }
+
+    public List<String> takeWaiting(String groupId, String username) throws SQLException {
+        List<String> ids = new ArrayList<>();
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT s.message_id FROM group_file_state s "
+                             + "JOIN group_message m ON m.id = s.message_id "
+                             + "WHERE m.group_id = ? AND s.username = ? AND s.status = 'waiting'")) {
+            statement.setString(1, groupId);
+            statement.setString(2, username);
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getString("message_id"));
+                }
+            }
+        }
+        if (ids.isEmpty()) {
+            return ids;
+        }
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE group_file_state s JOIN group_message m ON m.id = s.message_id "
+                             + "SET s.status = 'unreceived' "
+                             + "WHERE m.group_id = ? AND s.username = ? AND s.status = 'waiting'")) {
+            statement.setString(1, groupId);
+            statement.setString(2, username);
+            statement.executeUpdate();
+        }
+        return ids;
+    }
+
+    private int countPending(String messageId) throws SQLException {
+        return countFiles(messageId, "SELECT COUNT(*) FROM group_file_state WHERE message_id = ? AND status <> 'done'");
+    }
+
+    private int countWaiting(String messageId) throws SQLException {
+        return countFiles(messageId, "SELECT COUNT(*) FROM group_file_state WHERE message_id = ? AND status = 'waiting'");
+    }
+
+    private int countFiles(String messageId, String sql) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, messageId);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    return 0;
+                }
+                return rs.getInt(1);
+            }
+        }
+    }
+
+    private String fileStatus(String messageId, String username) throws SQLException {
+        if (username == null || username.isEmpty()) {
+            return "";
+        }
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT status FROM group_file_state WHERE message_id = ? AND username = ?")) {
+            statement.setString(1, messageId);
+            statement.setString(2, username);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    return "";
+                }
+                String status = rs.getString("status");
+                return status == null ? "" : status;
+            }
+        }
     }
 
     private boolean hasRead(String messageId, String username) throws SQLException {

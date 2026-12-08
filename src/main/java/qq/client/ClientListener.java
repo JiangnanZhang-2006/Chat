@@ -8,7 +8,6 @@ import qq.protocol.PersonView;
 import qq.protocol.SessionView;
 
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 public interface ClientListener {
     boolean isChatOpen(String username);
@@ -65,13 +64,13 @@ public interface ClientListener {
 
     void onFileStatus(String id, String status, long time);
 
-    void onFileIncoming(String id, String from, String filename, long length, long time, AtomicBoolean valid, boolean replay);
+    void onFileIncoming(String id, String from, String filename, long length, long time, boolean replay);
 
-    void onFileCancel(String from);
+    void onFileCancel(String id);
 
     void onFileResult(String id, String message);
 
-    void onOutgoingReady(String peer);
+    void onFileStates(String id, String filename, List<String> people, List<String> statuses);
 
     void onDisconnected();
 
