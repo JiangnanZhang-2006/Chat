@@ -13,6 +13,9 @@ public final class ChatTexts {
             String name = filename == null ? "" : filename;
             return "[文件] " + name;
         }
+        if ("text".equals(kind) && Transcript.parse(body) != null) {
+            return "聊天记录";
+        }
         return cardBody(kind, body, mine);
     }
 
