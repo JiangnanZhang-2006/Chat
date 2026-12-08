@@ -1529,7 +1529,7 @@ public final class MainView {
         List<GroupMember> members = room.members;
         int count = members.size();
         int shown = count > 2 ? 2 : count;
-        double size = shown <= 1 ? FACE_HEIGHT : FACE_SIZE;
+        double size = FACE_SIZE;
         for (int index = 0; index < shown; index++) {
             GroupMember member = members.get(index);
             Portrait portrait = new Portrait(member.username(), member.color(), member.avatar(), size);
