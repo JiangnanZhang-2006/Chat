@@ -85,6 +85,7 @@ public final class GroupMemberView extends BorderPane {
         scroll.setFitToWidth(true);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         scroll.getStyleClass().add("thread-scroll");
+        OverlayScroll.install(scroll);
         setCenter(scroll);
         setBottom(bottom);
         BorderPane.setMargin(bottom, new Insets(8, 16, 16, 16));

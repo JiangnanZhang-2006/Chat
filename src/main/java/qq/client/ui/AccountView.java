@@ -76,6 +76,7 @@ public final class AccountView extends ScrollPane {
         form.setFillWidth(true);
         form.setAlignment(Pos.TOP_LEFT);
         setContent(form);
+        OverlayScroll.install(this);
     }
 
     public void setProfile(String name, String color, Avatar avatar) {

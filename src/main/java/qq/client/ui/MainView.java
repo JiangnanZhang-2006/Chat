@@ -131,6 +131,7 @@ public final class MainView {
         input.setWrapText(true);
         input.setPrefRowCount(4);
         input.getStyleClass().add("compose-input");
+        OverlayScroll.installText(input);
         input.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, event -> {
             if (event.getCode() != KeyCode.ENTER || event.isShiftDown()) {
                 return;
@@ -287,6 +288,7 @@ public final class MainView {
         ScrollPane listScroll = new ScrollPane(listBox);
         listScroll.setFitToWidth(true);
         listScroll.getStyleClass().add("thread-scroll");
+        OverlayScroll.install(listScroll);
         VBox.setVgrow(listScroll, Priority.ALWAYS);
         VBox middle = new VBox(8, search, addFriends, startGroup, listScroll);
         middle.setPadding(new Insets(12, 8, 12, 8));
@@ -924,6 +926,7 @@ public final class MainView {
         ScrollPane scroll = new ScrollPane(messageBox);
         scroll.setFitToWidth(true);
         scroll.getStyleClass().add("thread-scroll");
+        OverlayScroll.install(scroll);
         scroll.vvalueProperty().addListener((obs, previous, value) -> messageMenu.hide());
         messageBox.setFillWidth(true);
         messageBox.setPadding(new Insets(16));

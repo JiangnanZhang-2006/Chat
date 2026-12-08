@@ -28,6 +28,7 @@ public final class InviteGroupWindow {
         ScrollPane scroll = new ScrollPane(list);
         scroll.setFitToWidth(true);
         scroll.getStyleClass().add("thread-scroll");
+        OverlayScroll.install(scroll);
         VBox.setVgrow(scroll, Priority.ALWAYS);
         VBox root = new VBox(scroll);
         root.setPadding(new Insets(16));

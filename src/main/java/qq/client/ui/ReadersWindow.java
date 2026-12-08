@@ -122,6 +122,7 @@ public final class ReadersWindow {
         ScrollPane scroll = new ScrollPane(names);
         scroll.setFitToWidth(true);
         scroll.getStyleClass().add("thread-scroll");
+        OverlayScroll.install(scroll);
         scroll.setPrefHeight(280);
         VBox box = new VBox(8, heading, scroll);
         HBox.setHgrow(box, Priority.ALWAYS);

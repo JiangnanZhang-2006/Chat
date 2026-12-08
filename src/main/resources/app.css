@@ -517,6 +517,73 @@
     -fx-background-color: transparent;
 }
 
+.overlay-scroll .scroll-bar,
+.root .text-area.compose-input > .scroll-pane > .scroll-bar {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.root .overlay-scroll > .scroll-bar:vertical,
+.root .text-area.compose-input > .scroll-pane > .scroll-bar:vertical {
+    -fx-pref-width: 6px;
+    -fx-min-width: 6px;
+    -fx-max-width: 6px;
+}
+
+.root .overlay-scroll > .scroll-bar:horizontal,
+.root .text-area.compose-input > .scroll-pane > .scroll-bar:horizontal {
+    -fx-pref-height: 6px;
+    -fx-min-height: 6px;
+    -fx-max-height: 6px;
+}
+
+.root .overlay-scroll > .scroll-bar > .track,
+.root .overlay-scroll > .scroll-bar > .track-background,
+.root .overlay-scroll > .scroll-bar > .increment-button,
+.root .overlay-scroll > .scroll-bar > .decrement-button,
+.root .text-area.compose-input > .scroll-pane > .scroll-bar > .track,
+.root .text-area.compose-input > .scroll-pane > .scroll-bar > .track-background,
+.root .text-area.compose-input > .scroll-pane > .scroll-bar > .increment-button,
+.root .text-area.compose-input > .scroll-pane > .scroll-bar > .decrement-button {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-border-color: transparent;
+    -fx-padding: 0;
+    -fx-pref-width: 0;
+    -fx-pref-height: 0;
+    -fx-min-width: 0;
+    -fx-min-height: 0;
+    -fx-max-width: 0;
+    -fx-max-height: 0;
+}
+
+.root .overlay-scroll > .scroll-bar .increment-arrow,
+.root .overlay-scroll > .scroll-bar .decrement-arrow,
+.root .text-area.compose-input > .scroll-pane > .scroll-bar .increment-arrow,
+.root .text-area.compose-input > .scroll-pane > .scroll-bar .decrement-arrow {
+    -fx-padding: 0;
+    -fx-pref-width: 0;
+    -fx-pref-height: 0;
+}
+
+.root .overlay-scroll > .scroll-bar > .thumb,
+.root .text-area.compose-input > .scroll-pane > .scroll-bar > .thumb {
+    -fx-background-insets: 0;
+    -fx-background-radius: 3;
+}
+
+.theme-black .overlay-scroll > .scroll-bar > .thumb,
+.theme-black .text-area.compose-input > .scroll-pane > .scroll-bar > .thumb {
+    -fx-background-color: rgba(255, 255, 255, 0.5);
+}
+
+.theme-light .overlay-scroll > .scroll-bar > .thumb,
+.theme-light .text-area.compose-input > .scroll-pane > .scroll-bar > .thumb {
+    -fx-background-color: rgba(24, 24, 27, 0.4);
+}
+
 .account-page {
     -fx-background-color: -qq-bg;
     -fx-background-insets: 0;
