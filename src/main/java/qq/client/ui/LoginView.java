@@ -18,6 +18,7 @@ public final class LoginView {
     public LoginView(Runnable onSubmit, Runnable onBack) {
         submit.getStyleClass().add("primary");
         submit.setOnAction(event -> onSubmit.run());
+        password.setOnAction(event -> onSubmit.run());
         back.setOnAction(event -> onBack.run());
     }
 
