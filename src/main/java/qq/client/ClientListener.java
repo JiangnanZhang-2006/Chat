@@ -66,6 +66,12 @@ public interface ClientListener {
 
     void onUnfriended(String username);
 
+    void onHideResult(String id, boolean ok, String message);
+
+    void onRecallResult(String id, boolean ok, String message, long time, String from, String to);
+
+    void onRecalled(String id, String from, long time);
+
     void onFileStatus(String id, String status, long time);
 
     void onFileIncoming(String id, String from, String filename, long length, long time, boolean replay);

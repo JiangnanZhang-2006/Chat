@@ -472,8 +472,14 @@ public final class Database {
             String preview = "";
             long time = 0L;
             if (last != null) {
-                preview = ChatTexts.preview(last.kind(), last.body(), last.filename(), username.equals(last.from()));
+                if ("recall".equals(last.kind())) {
+                    preview = ChatTexts.notice(last.from(), username.equals(last.from()));
+                } else {
+                    preview = ChatTexts.preview(last.kind(), last.body(), last.filename(), username.equals(last.from()));
+                }
                 time = last.time();
+            } else {
+                time = latestTime(username, peer);
             }
             seeds.add(new SessionSeed(peer, colorOf(peer), preview, time, unreadCount(username, peer)));
         }
@@ -517,12 +523,14 @@ public final class Database {
         try (Connection connection = connect();
              PreparedStatement statement = connection.prepareStatement(
                      "SELECT id, from_username, to_username, time_ms, kind, body, filename, file_length, file_status, read_flag "
-                             + "FROM message WHERE (from_username = ? AND to_username = ?) OR (from_username = ? AND to_username = ?) "
+                             + "FROM message WHERE ((from_username = ? AND to_username = ?) OR (from_username = ? AND to_username = ?)) "
+                             + "AND NOT EXISTS (SELECT 1 FROM message_hide h WHERE h.message_id = message.id AND h.username = ?) "
                              + "ORDER BY time_ms ASC, id ASC")) {
             statement.setString(1, username);
             statement.setString(2, peer);
             statement.setString(3, peer);
             statement.setString(4, username);
+            statement.setString(5, username);
             try (ResultSet rs = statement.executeQuery()) {
                 List<ChatRecord> records = new ArrayList<>();
                 while (rs.next()) {
@@ -601,12 +609,14 @@ public final class Database {
         try (Connection connection = connect();
              PreparedStatement statement = connection.prepareStatement(
                      "SELECT id, from_username, to_username, time_ms, kind, body, filename, file_length, file_status, read_flag "
-                             + "FROM message WHERE (from_username = ? AND to_username = ?) OR (from_username = ? AND to_username = ?) "
+                             + "FROM message WHERE ((from_username = ? AND to_username = ?) OR (from_username = ? AND to_username = ?)) "
+                             + "AND NOT EXISTS (SELECT 1 FROM message_hide h WHERE h.message_id = message.id AND h.username = ?) "
                              + "ORDER BY time_ms DESC, id DESC LIMIT 1")) {
             statement.setString(1, username);
             statement.setString(2, peer);
             statement.setString(3, peer);
             statement.setString(4, username);
+            statement.setString(5, username);
             try (ResultSet rs = statement.executeQuery()) {
                 if (!rs.next()) {
                     return null;
@@ -616,12 +626,33 @@ public final class Database {
         }
     }
 
+    private long latestTime(String username, String peer) throws SQLException {
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT MAX(time_ms) FROM message WHERE (from_username = ? AND to_username = ?) "
+                             + "OR (from_username = ? AND to_username = ?)")) {
+            statement.setString(1, username);
+            statement.setString(2, peer);
+            statement.setString(3, peer);
+            statement.setString(4, username);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) {
+                    return 0L;
+                }
+                return rs.getLong(1);
+            }
+        }
+    }
+
     private int unreadCount(String username, String peer) throws SQLException {
         try (Connection connection = connect();
              PreparedStatement statement = connection.prepareStatement(
-                     "SELECT COUNT(*) FROM message WHERE from_username = ? AND to_username = ? AND read_flag = 0")) {
+                     "SELECT COUNT(*) FROM message WHERE from_username = ? AND to_username = ? AND read_flag = 0 "
+                             + "AND kind <> 'recall' "
+                             + "AND NOT EXISTS (SELECT 1 FROM message_hide h WHERE h.message_id = message.id AND h.username = ?)")) {
             statement.setString(1, peer);
             statement.setString(2, username);
+            statement.setString(3, username);
             try (ResultSet rs = statement.executeQuery()) {
                 if (!rs.next()) {
                     return 0;
@@ -644,6 +675,69 @@ public final class Database {
                 return readRecord(rs);
             }
         }
+    }
+
+    public boolean isHidden(String username, String id) throws SQLException {
+        if (username == null || username.isEmpty() || id == null || id.isEmpty()) {
+            return false;
+        }
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT 1 FROM message_hide WHERE username = ? AND message_id = ?")) {
+            statement.setString(1, username);
+            statement.setString(2, id);
+            try (ResultSet rs = statement.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    public boolean hideMessage(String username, String id) throws SQLException {
+        ChatRecord record = findMessage(id);
+        if (record == null || username == null || username.isEmpty()) {
+            return false;
+        }
+        if (!username.equals(record.from()) && !username.equals(record.to())) {
+            return false;
+        }
+        if (!"text".equals(record.kind()) && !"file".equals(record.kind())) {
+            return false;
+        }
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "INSERT IGNORE INTO message_hide (username, message_id) VALUES (?, ?)")) {
+            statement.setString(1, username);
+            statement.setString(2, id);
+            statement.executeUpdate();
+        }
+        return true;
+    }
+
+    public String recallMessage(String username, String id, long now) throws SQLException {
+        ChatRecord record = findMessage(id);
+        if (record == null) {
+            return null;
+        }
+        if (username == null || !username.equals(record.from())) {
+            return "不能撤回";
+        }
+        if ("recall".equals(record.kind())) {
+            return "";
+        }
+        if (!"text".equals(record.kind()) && !"file".equals(record.kind())) {
+            return "不能撤回";
+        }
+        if (record.time() <= 0 || now - record.time() > ChatTexts.RECALL_MS) {
+            return "已超过两分钟";
+        }
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE message SET kind = 'recall', body = '', filename = NULL, file_length = NULL, file_status = NULL "
+                             + "WHERE id = ?")) {
+            statement.setString(1, id);
+            statement.executeUpdate();
+        }
+        return "";
     }
 
     private static void addColumn(Connection connection, String sql) throws SQLException {

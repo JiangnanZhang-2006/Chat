@@ -23,12 +23,14 @@ final class GroupHub {
     private final GroupDatabase groups;
     private final OnlineTable online;
     private final FileHub files;
+    private final PendingIds recallAhead;
 
-    GroupHub(Database database, OnlineTable online, FileHub files) {
+    GroupHub(Database database, OnlineTable online, FileHub files, PendingIds recallAhead) {
         this.database = database;
         this.groups = new GroupDatabase(database);
         this.online = online;
         this.files = files;
+        this.recallAhead = recallAhead;
     }
 
     List<String> companions(String username) throws SQLException {
@@ -49,6 +51,8 @@ final class GroupHub {
             case "group_hide" -> hide(session, msg.str("groupId"));
             case "group_text" -> text(session, msg.str("groupId"), msg.str("id"), msg.str("text"));
             case "group_file" -> file(session, msg);
+            case "group_hide_message" -> hideMessage(session, msg.str("groupId"), msg.str("id"));
+            case "group_recall_message" -> recallMessage(session, msg.str("groupId"), msg.str("id"));
             case "group_file_states" -> fileStates(session, msg.str("id"));
             case "group_open" -> open(session, msg.str("groupId"));
             case "group_history" -> history(session, msg.str("groupId"));
@@ -320,8 +324,16 @@ final class GroupHub {
         if (id == null || id.isEmpty()) {
             id = UUID.randomUUID().toString();
         }
+        long time = System.currentTimeMillis();
+        if (recallAhead.claim(id, session.username())) {
+            GroupDatabase.StoredLine recalled = groups.insertLine(
+                    id, groupId, session.username(), time, "recall", "", "");
+            broadcastLine(groupId, recalled, "");
+            publish(groupId);
+            return;
+        }
         GroupDatabase.StoredLine stored = groups.insertLine(
-                id, groupId, session.username(), System.currentTimeMillis(), "text", text, "");
+                id, groupId, session.username(), time, "text", text, "");
         broadcastLine(groupId, stored, "");
         publish(groupId);
     }
@@ -348,6 +360,13 @@ final class GroupHub {
             id = UUID.randomUUID().toString();
         }
         long time = System.currentTimeMillis();
+        if (recallAhead.claim(id, session.username())) {
+            GroupDatabase.StoredLine recalled = groups.insertLine(
+                    id, groupId, session.username(), time, "recall", "", "");
+            broadcastLine(groupId, recalled, "");
+            publish(groupId);
+            return;
+        }
         List<String> recipients = new ArrayList<>();
         for (GroupDatabase.Seat member : groups.seats(groupId)) {
             if (member.left() != 0 || member.hidden() || session.username().equals(member.username())) {
@@ -409,10 +428,15 @@ final class GroupHub {
         if (stored == null || groupId == null || groupId.isEmpty()) {
             return;
         }
-        online.send(stored.from(), Msg.of("group_line")
-                .put("groupId", groupId)
-                .putLines(List.of(groups.toLine(stored, stored.from()))));
+        if (!groups.isHidden(stored.from(), messageId)) {
+            online.send(stored.from(), Msg.of("group_line")
+                    .put("groupId", groupId)
+                    .putLines(List.of(groups.toLine(stored, stored.from()))));
+        }
         for (GroupDatabase.FileState state : groups.fileStates(messageId)) {
+            if (groups.isHidden(state.username(), messageId)) {
+                continue;
+            }
             online.send(state.username(), Msg.of("group_line")
                     .put("groupId", groupId)
                     .putLines(List.of(groups.toLine(stored, state.username()))));
@@ -535,6 +559,9 @@ final class GroupHub {
             if (!only.isEmpty() && !only.equals(seat.username())) {
                 continue;
             }
+            if (groups.isHidden(seat.username(), stored.id())) {
+                continue;
+            }
             online.send(seat.username(), Msg.of("group_line").put("groupId", groupId).putLines(List.of(line)));
         }
     }
@@ -602,6 +629,81 @@ final class GroupHub {
         return database.findMessage(id);
     }
 
+    private void hideMessage(Session session, String groupId, String id) throws SQLException, IOException {
+        if (current(session.username(), groupId) == null) {
+            answer(session, "group_hide_result", id, false, "没有权限");
+            return;
+        }
+        if (!groups.hideLine(session.username(), groupId, id)) {
+            answer(session, "group_hide_result", id, false, "不能删除");
+            return;
+        }
+        answer(session, "group_hide_result", id, true, "");
+        sendView(session.username(), groupId);
+    }
+
+    private void recallMessage(Session session, String groupId, String id) throws SQLException, IOException {
+        String me = session.username();
+        GroupDatabase.StoredLine stored = groups.line(id);
+        if (stored == null) {
+            if (current(me, groupId) == null) {
+                answer(session, "group_recall_result", id, false, "没有权限");
+                return;
+            }
+            if (groups.disbanded(groupId)) {
+                answer(session, "group_recall_result", id, false, "群已解散");
+                return;
+            }
+            recallAhead.hold(id, me);
+            answer(session, "group_recall_result", id, true, "");
+            return;
+        }
+        String owner = groups.groupOfLine(id);
+        if (groupId == null || groupId.isEmpty()) {
+            groupId = owner;
+        }
+        if (!groupId.equals(owner) || current(me, groupId) == null) {
+            answer(session, "group_recall_result", id, false, "没有权限");
+            return;
+        }
+        if (groups.disbanded(groupId)) {
+            answer(session, "group_recall_result", id, false, "群已解散");
+            return;
+        }
+        if (!me.equals(stored.from())) {
+            answer(session, "group_recall_result", id, false, "不能撤回");
+            return;
+        }
+        if ("recall".equals(stored.kind())) {
+            answer(session, "group_recall_result", id, true, "");
+            return;
+        }
+        if (!"text".equals(stored.kind()) && !"file".equals(stored.kind())) {
+            answer(session, "group_recall_result", id, false, "不能撤回");
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (stored.time() <= 0 || now - stored.time() > ChatTexts.RECALL_MS) {
+            answer(session, "group_recall_result", id, false, "已超过两分钟");
+            return;
+        }
+        groups.markRecall(id);
+        files.stop(id);
+        GroupDatabase.StoredLine next = groups.line(id);
+        if (next != null) {
+            broadcastLine(groupId, next, "");
+        }
+        publish(groupId);
+        answer(session, "group_recall_result", id, true, "");
+    }
+
+    private static void answer(Session session, String type, String id, boolean ok, String message) throws IOException {
+        Wire.send(session.out(), Msg.of(type)
+                .put("id", id == null ? "" : id)
+                .put("ok", ok)
+                .put("message", message == null ? "" : message));
+    }
+
     private static void fail(Session session, String message) throws IOException {
         fail(session, message, "");
     }
@@ -615,6 +717,9 @@ final class GroupHub {
     }
 
     private static String previewOf(GroupDatabase.StoredLine line, String viewer) {
+        if ("recall".equals(line.kind())) {
+            return ChatTexts.notice(line.from(), viewer.equals(line.from()));
+        }
         if ("ding".equals(line.kind()) && viewer.equals(line.from()) && !line.target().isEmpty()) {
             return "提醒" + line.target() + "查看";
         }

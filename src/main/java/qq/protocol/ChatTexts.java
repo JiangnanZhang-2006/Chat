@@ -4,6 +4,15 @@ public final class ChatTexts {
     public static final String REQUEST = "申请添加你为好友";
     public static final String ACCEPTED = "已同意";
     public static final String REJECTED = "已拒绝";
+    public static final long RECALL_MS = 120_000L;
+
+    public static String notice(String from, boolean mine) {
+        if (mine) {
+            return "你撤回了一条消息";
+        }
+        String name = from == null ? "" : from;
+        return name + "撤回了一条消息";
+    }
 
     private ChatTexts() {
     }

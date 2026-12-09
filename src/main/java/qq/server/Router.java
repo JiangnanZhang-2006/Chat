@@ -31,12 +31,14 @@ final class Router {
     private final FileHub files;
     private final GroupHub groups;
     private final ScheduledExecutorService scheduler;
+    private final PendingIds recallAhead = new PendingIds();
+    private final PendingIds hideAhead = new PendingIds();
 
     Router(Database database, OnlineTable online, FileHub files, ScheduledExecutorService scheduler) {
         this.database = database;
         this.online = online;
         this.files = files;
-        this.groups = new GroupHub(database, online, files);
+        this.groups = new GroupHub(database, online, files, recallAhead);
         this.scheduler = scheduler;
     }
 
@@ -74,13 +76,15 @@ final class Router {
             case "reject" -> reject(session, msg);
             case "unfriend" -> unfriend(session, msg);
             case "chat" -> chat(session, msg);
+            case "hide_message" -> hideMessage(session, msg.str("id"));
+            case "recall_message" -> recallMessage(session, msg.str("id"));
             case "file_offer" -> fileOffer(session, msg);
             case "file_cancel" -> fileCancel(session, msg);
             case "file_accept" -> fileAccept(session, msg);
             case "group_create", "group_rename", "group_invite", "group_accept", "group_reject",
                     "group_leave", "group_kick", "group_admin", "group_disband", "group_hide",
                     "group_text", "group_file", "group_file_states", "group_open", "group_history",
-                    "group_readers", "group_ding" ->
+                    "group_readers", "group_ding", "group_hide_message", "group_recall_message" ->
                     groups.handle(session, msg);
             default -> {
             }
@@ -375,9 +379,23 @@ final class Router {
             return;
         }
         long time = System.currentTimeMillis();
+        if (recallAhead.claim(id, me)) {
+            ChatRecord recalled = new ChatRecord(id, me, to, time, "recall", "", "", 0L, "", false);
+            try {
+                database.insert(recalled);
+            } catch (SQLException ex) {
+                sendChatFail(session, id, to);
+                return;
+            }
+            Wire.send(session.out(), Msg.of("chat_ack").put("id", id).put("to", to).put("time", time));
+            return;
+        }
         ChatRecord record = new ChatRecord(id, me, to, time, "text", text, "", 0L, "", false);
         try {
             database.insert(record);
+            if (hideAhead.claim(id, me)) {
+                database.hideMessage(me, id);
+            }
         } catch (SQLException ex) {
             sendChatFail(session, id, to);
             return;
@@ -413,7 +431,15 @@ final class Router {
             return;
         }
         long time = System.currentTimeMillis();
+        if (recallAhead.claim(id, me)) {
+            database.insert(new ChatRecord(id, me, to, time, "recall", "", "", 0L, "", false));
+            Wire.send(session.out(), Msg.of("chat_ack").put("id", id).put("to", to).put("time", time));
+            return;
+        }
         database.insert(new ChatRecord(id, me, to, time, "file", filename, filename, length, "waiting", false));
+        if (hideAhead.claim(id, me)) {
+            database.hideMessage(me, id);
+        }
         Wire.send(session.out(), Msg.of("file_status")
                 .put("id", id)
                 .put("status", "waiting")
@@ -422,6 +448,62 @@ final class Router {
                 .put("filename", filename)
                 .put("length", length));
         files.offer(session, to, filename, length, id, time, "");
+    }
+
+    private void hideMessage(Session session, String id) throws SQLException, IOException {
+        String me = session.username();
+        if (database.findMessage(id) == null) {
+            hideAhead.hold(id, me);
+            answer(session, "hide_result", id, true, "", 0L, "", "");
+            return;
+        }
+        if (!database.hideMessage(me, id)) {
+            answer(session, "hide_result", id, false, "不能删除", 0L, "", "");
+            return;
+        }
+        answer(session, "hide_result", id, true, "", 0L, "", "");
+    }
+
+    private void recallMessage(Session session, String id) throws SQLException, IOException {
+        String me = session.username();
+        ChatRecord existing = database.findMessage(id);
+        if (existing == null) {
+            recallAhead.hold(id, me);
+            answer(session, "recall_result", id, true, "", 0L, me, "");
+            return;
+        }
+        boolean file = "file".equals(existing.kind());
+        String error = database.recallMessage(me, id, System.currentTimeMillis());
+        if (error == null) {
+            recallAhead.hold(id, me);
+            answer(session, "recall_result", id, true, "", 0L, me, existing.to());
+            return;
+        }
+        if (!error.isEmpty()) {
+            answer(session, "recall_result", id, false, error, existing.time(), existing.from(), existing.to());
+            return;
+        }
+        if (file) {
+            files.stop(id);
+        }
+        ChatRecord next = database.findMessage(id);
+        long time = next == null ? existing.time() : next.time();
+        String to = existing.to();
+        answer(session, "recall_result", id, true, "", time, me, to);
+        if (!me.equals(to) && !database.isHidden(to, id)) {
+            online.send(to, Msg.of("recalled").put("id", id).put("from", me).put("time", time));
+        }
+    }
+
+    private static void answer(Session session, String type, String id, boolean ok, String message, long time,
+                               String from, String to) throws IOException {
+        Wire.send(session.out(), Msg.of(type)
+                .put("id", id == null ? "" : id)
+                .put("ok", ok)
+                .put("message", message == null ? "" : message)
+                .put("time", time)
+                .put("from", from == null ? "" : from)
+                .put("to", to == null ? "" : to));
     }
 
     private void fileCancel(Session session, Msg msg) throws SQLException {

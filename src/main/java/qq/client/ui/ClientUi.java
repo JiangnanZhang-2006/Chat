@@ -354,6 +354,27 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     @Override
+    public void onHideResult(String id, boolean ok, String message) {
+        if (mainView != null) {
+            mainView.hideResult(id, ok, message);
+        }
+    }
+
+    @Override
+    public void onRecallResult(String id, boolean ok, String message, long time, String from, String to) {
+        if (mainView != null) {
+            mainView.recallResult(id, ok, message, time, from, to);
+        }
+    }
+
+    @Override
+    public void onRecalled(String id, String from, long time) {
+        if (mainView != null) {
+            mainView.recalled(id, from, time);
+        }
+    }
+
+    @Override
     public void onFileStatus(String id, String status, long time) {
         if (mainView != null) {
             mainView.fileStatus(id, status, time);
@@ -641,6 +662,26 @@ public final class ClientUi implements ClientListener, ShellActions {
     @Override
     public void unfriend(String username) {
         session.unfriend(username);
+    }
+
+    @Override
+    public void hideMessage(String id) {
+        session.hideMessage(id);
+    }
+
+    @Override
+    public void recallMessage(String id) {
+        session.recallMessage(id);
+    }
+
+    @Override
+    public void hideGroupMessage(String groupId, String id) {
+        session.hideGroupMessage(groupId, id);
+    }
+
+    @Override
+    public void recallGroupMessage(String groupId, String id) {
+        session.recallGroupMessage(groupId, id);
     }
 
     @Override

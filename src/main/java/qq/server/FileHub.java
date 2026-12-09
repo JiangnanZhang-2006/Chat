@@ -50,6 +50,30 @@ final class FileHub {
         }
     }
 
+    void stop(String messageId) {
+        if (messageId == null || messageId.isEmpty()) {
+            return;
+        }
+        for (InviteKey key : new ArrayList<>(invites.keySet())) {
+            if (!messageId.equals(key.messageId())) {
+                continue;
+            }
+            Invite invite = invites.get(key);
+            if (invite == null) {
+                continue;
+            }
+            if (invites.remove(key, invite)) {
+                log.onFileStatus(messageId, invite.sender(), key.to(), "cancelled", false, "");
+                online.send(key.to(), Msg.of("file_cancel").put("from", invite.sender()).put("id", messageId));
+            }
+        }
+        for (Transfer transfer : new ArrayList<>(transfers.values())) {
+            if (messageId.equals(transfer.messageId())) {
+                transfer.abortBecause(transfer.senderName(), online, this);
+            }
+        }
+    }
+
     void cancel(Session session, String messageId) {
         if (messageId == null || messageId.isEmpty()) {
             return;

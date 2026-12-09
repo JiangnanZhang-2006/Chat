@@ -117,6 +117,22 @@ public final class ClientSession {
         worker(() -> send(Msg.of("unfriend").put("username", username)));
     }
 
+    public void hideMessage(String id) {
+        worker(() -> send(Msg.of("hide_message").put("id", id)));
+    }
+
+    public void recallMessage(String id) {
+        worker(() -> send(Msg.of("recall_message").put("id", id)));
+    }
+
+    public void hideGroupMessage(String groupId, String id) {
+        worker(() -> send(Msg.of("group_hide_message").put("groupId", groupId).put("id", id)));
+    }
+
+    public void recallGroupMessage(String groupId, String id) {
+        worker(() -> send(Msg.of("group_recall_message").put("groupId", groupId).put("id", id)));
+    }
+
     public boolean offerFile(String to, File file, String id) {
         String filename = FileNames.leaf(file.getName());
         if (filename.isEmpty()) {
@@ -431,6 +447,10 @@ public final class ClientSession {
                     msg.bool("ok"), msg.str("username"), msg.str("color"), msg.str("message"), msg.card());
             case "unfriend_result" -> listener.onUnfriend(msg.bool("ok"), msg.str("username"), msg.str("message"));
             case "unfriended" -> listener.onUnfriended(msg.str("username"));
+            case "hide_result", "group_hide_result" -> listener.onHideResult(msg.str("id"), msg.bool("ok"), msg.str("message"));
+            case "recall_result", "group_recall_result" -> listener.onRecallResult(
+                    msg.str("id"), msg.bool("ok"), msg.str("message"), msg.lng("time"), msg.str("from"), msg.str("to"));
+            case "recalled" -> listener.onRecalled(msg.str("id"), msg.str("from"), msg.lng("time"));
             case "file_status" -> listener.onFileStatus(msg.str("id"), msg.str("status"), msg.lng("time"));
             case "file_result" -> listener.onFileResult(msg.str("id"), msg.str("message"));
             case "group_file_states_result" -> listener.onFileStates(

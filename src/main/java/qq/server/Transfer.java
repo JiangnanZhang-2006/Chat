@@ -37,6 +37,10 @@ final class Transfer {
         return id;
     }
 
+    String messageId() {
+        return messageId;
+    }
+
     String senderName() {
         return senderName;
     }

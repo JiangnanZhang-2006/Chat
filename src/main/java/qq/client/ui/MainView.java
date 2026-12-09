@@ -86,7 +86,11 @@ public final class MainView {
     private final Button pickCopy = new Button("复制");
     private final Button pickEach = new Button("逐条转发");
     private final Button pickMerge = new Button("合并转发");
+    private final Button pickDelete = new Button("删除");
+    private final Button pickRecall = new Button("撤回");
     private final Button pickClose = new Button("×");
+    private final Set<String> recallIfAck = new HashSet<>();
+    private final Set<String> deleteIfAck = new HashSet<>();
     private final Pane marqueePane = new Pane();
     private final Rectangle marquee = new Rectangle();
     private final Rectangle marqueeClip = new Rectangle();
@@ -130,6 +134,8 @@ public final class MainView {
     private static final String PICK_EACH_ICON = "M4 16C4 9.5 9 6 16 6H19M14 2.2L20 6L14 9.8";
     private static final String PICK_MERGE_ICON = "M4 7.5H15M11.2 3.8L16.5 7.5L11.2 11.2M4 16.5H15M11.2 12.8L16.5 16.5L11.2 20.2";
     private static final String PICK_COPY_ICON = "M10 6H20V16H10ZM6 10H16V20H6Z";
+    private static final String PICK_DELETE_ICON = "M5 7h14M9 7V4.5h6V7M8.5 7l.8 12h5.4l.8-12";
+    private static final String PICK_RECALL_ICON = "M6 8H3V5M4 8.5A7.5 7.5 0 1 0 6 6";
     private static final String PICK_CLOSE_ICON = "M5 5L19 19M19 5L5 19";
 
     private final Button chatButton = new Button();
@@ -260,12 +266,20 @@ public final class MainView {
         stylePick(pickEach, PICK_EACH_ICON);
         stylePick(pickMerge, PICK_MERGE_ICON);
         stylePick(pickCopy, PICK_COPY_ICON);
+        stylePick(pickDelete, PICK_DELETE_ICON);
+        stylePick(pickRecall, PICK_RECALL_ICON);
         pickEach.getStyleClass().add("locked");
         pickMerge.getStyleClass().add("locked");
+        pickDelete.getStyleClass().add("locked");
+        pickRecall.getStyleClass().add("locked");
         pickEach.setDisable(true);
         pickMerge.setDisable(true);
+        pickDelete.setDisable(true);
+        pickRecall.setDisable(true);
         pickEach.setOnAction(event -> forwardEach());
         pickMerge.setOnAction(event -> forwardMerge());
+        pickDelete.setOnAction(event -> confirmDelete(pickedIds()));
+        pickRecall.setOnAction(event -> confirmRecall(pickedIds()));
         pickClose.setGraphic(pickIcon(PICK_CLOSE_ICON));
         pickClose.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
         pickClose.getStyleClass().add("pick-close");
@@ -278,7 +292,7 @@ public final class MainView {
         pickBar.setAlignment(Pos.CENTER_LEFT);
         pickBar.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
         pickBar.getStyleClass().add("compose-box");
-        pickBar.getChildren().addAll(pickEach, pickMerge, pickCopy, pickGap, pickClose);
+        pickBar.getChildren().addAll(pickEach, pickMerge, pickCopy, pickDelete, pickRecall, pickGap, pickClose);
         pickBar.setVisible(false);
         pickBar.setManaged(false);
         composeBox.setMaxWidth(Double.MAX_VALUE);
@@ -622,6 +636,8 @@ public final class MainView {
         for (GroupLine line : lines) {
             upsertGroupLine(line);
         }
+        syncPreview();
+        renderLists();
         renderMessages(true);
         return true;
     }
@@ -710,8 +726,10 @@ public final class MainView {
             person.unread = 0;
             ChatRecord last = lastRecord();
             if (last != null) {
-                person.preview = ChatTexts.preview(last.kind(), last.body(), last.filename(), self.equals(last.from()));
+                person.preview = previewRecord(last);
                 person.time = last.time();
+            } else {
+                person.preview = "";
             }
         }
         renderLists();
@@ -736,8 +754,15 @@ public final class MainView {
     }
 
     public void ack(String id, long time) {
+        if (deleteIfAck.remove(id)) {
+            actions.hideMessage(id);
+        }
+        if (recallIfAck.remove(id)) {
+            actions.recallMessage(id);
+        }
         Item item = find(id);
         if (item != null) {
+            item.undelivered = false;
             ChatRecord was = item.record;
             item.record = copy(was, time > 0 ? time : was.time(), was.fileStatus(), was.read());
             Person person = people.get(peerOf(was));
@@ -837,11 +862,22 @@ public final class MainView {
     }
 
     public void fileStatus(String id, String status, long time) {
+        if (deleteIfAck.remove(id)) {
+            actions.hideMessage(id);
+            removeDm(id);
+            return;
+        }
+        if (recallIfAck.remove(id)) {
+            applyDmRecall(id, time, "");
+            actions.recallMessage(id);
+            return;
+        }
         Item item = find(id);
-        if (item == null) {
+        if (item == null || "recall".equals(item.record.kind())) {
             return;
         }
         long nextTime = time > 0 ? time : item.record.time();
+        item.undelivered = false;
         item.record = copy(item.record, nextTime, status == null ? "" : status, item.record.read());
         renderMessages(false);
     }
@@ -940,7 +976,7 @@ public final class MainView {
     private void place(ChatRecord record, boolean undelivered, boolean countUnread) {
         String peer = peerOf(record);
         Person person = person(people, peer);
-        person.preview = ChatTexts.preview(record.kind(), record.body(), record.filename(), self.equals(record.from()));
+        person.preview = previewRecord(record);
         if (record.time() > 0) {
             person.time = record.time();
         }
@@ -1440,6 +1476,8 @@ public final class MainView {
         paintAction(pickEach, ready);
         paintAction(pickMerge, ready);
         paintAction(pickCopy, ready);
+        paintAction(pickDelete, ready);
+        paintAction(pickRecall, picking && allRecallable());
     }
 
     private static void paintAction(Button button, boolean ready) {
@@ -1449,6 +1487,360 @@ public final class MainView {
         } else if (!button.getStyleClass().contains("locked")) {
             button.getStyleClass().add("locked");
         }
+    }
+
+    private boolean allRecallable() {
+        if (!picking || picked.isEmpty()) {
+            return false;
+        }
+        for (String id : picked) {
+            if (!canRecall(id)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean canDelete(String id) {
+        if (!selectedGroup.isEmpty()) {
+            for (GroupLine line : groupItems) {
+                if (id.equals(line.id())) {
+                    return pickable(line.kind());
+                }
+            }
+            return false;
+        }
+        Item item = find(id);
+        return item != null && pickable(item.record.kind());
+    }
+
+    private boolean canRecall(String id) {
+        if (!selectedGroup.isEmpty()) {
+            Room room = rooms.get(selectedGroup);
+            if (room == null || room.disbanded) {
+                return false;
+            }
+            for (GroupLine line : groupItems) {
+                if (!id.equals(line.id())) {
+                    continue;
+                }
+                if (!self.equals(line.from())) {
+                    return false;
+                }
+                if (!pickable(line.kind())) {
+                    return false;
+                }
+                return fresh(line.time());
+            }
+            return false;
+        }
+        Item item = find(id);
+        if (item == null || !self.equals(item.record.from()) || !pickable(item.record.kind())) {
+            return false;
+        }
+        if (item.undelivered) {
+            return true;
+        }
+        return fresh(item.record.time());
+    }
+
+    private static boolean fresh(long time) {
+        return time > 0 && System.currentTimeMillis() - time <= ChatTexts.RECALL_MS;
+    }
+
+    private void confirmDelete(List<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return;
+        }
+        String message = ids.size() == 1 ? "删除这条消息？" : "删除这" + ids.size() + "条消息？";
+        if (!Confirms.ask(window(), message, "删除")) {
+            return;
+        }
+        for (String id : ids) {
+            deleteOne(id);
+        }
+    }
+
+    private void confirmRecall(List<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return;
+        }
+        for (String id : ids) {
+            if (!canRecall(id)) {
+                return;
+            }
+        }
+        String message = ids.size() == 1 ? "撤回这条消息？" : "撤回这" + ids.size() + "条消息？";
+        if (!Confirms.ask(window(), message, "撤回")) {
+            return;
+        }
+        for (String id : ids) {
+            recallOne(id);
+        }
+    }
+
+    private void deleteOne(String id) {
+        if (selectedGroup.isEmpty()) {
+            Item item = find(id);
+            if (item != null && item.undelivered) {
+                deleteIfAck.add(id);
+                removeDm(id);
+                return;
+            }
+            actions.hideMessage(id);
+            return;
+        }
+        actions.hideGroupMessage(selectedGroup, id);
+    }
+
+    private void recallOne(String id) {
+        if (!selectedGroup.isEmpty()) {
+            actions.recallGroupMessage(selectedGroup, id);
+            return;
+        }
+        Item item = find(id);
+        if (item != null && item.undelivered) {
+            recallIfAck.add(id);
+            applyDmRecall(id, item.record.time(), "");
+            return;
+        }
+        actions.recallMessage(id);
+    }
+
+    public void hideResult(String id, boolean ok, String message) {
+        if (!ok) {
+            if (message != null && !message.isEmpty()) {
+                Alerts.show(message);
+            }
+            return;
+        }
+        if (!selectedGroup.isEmpty() && removeGroupLine(id)) {
+            return;
+        }
+        removeDm(id);
+    }
+
+    public void recallResult(String id, boolean ok, String message, long time, String from, String to) {
+        if (!ok) {
+            if (message != null && !message.isEmpty()) {
+                Alerts.show(message);
+            }
+            return;
+        }
+        if (replaceGroupRecall(id)) {
+            return;
+        }
+        if (find(id) != null) {
+            applyDmRecall(id, time, from);
+            return;
+        }
+        noteRecallPreview(from, to, time);
+    }
+
+    private boolean replaceGroupRecall(String id) {
+        for (int index = 0; index < groupItems.size(); index++) {
+            GroupLine line = groupItems.get(index);
+            if (!id.equals(line.id())) {
+                continue;
+            }
+            if (!"recall".equals(line.kind())) {
+                groupItems.set(index, new GroupLine(
+                        line.id(), line.from(), line.time(), "recall", "", line.target(), 0));
+                picked.remove(id);
+                syncPreview();
+                renderMessages(false);
+                renderLists();
+            }
+            return true;
+        }
+        return false;
+    }
+
+    public void recalled(String id, String from, long time) {
+        if (find(id) != null) {
+            applyDmRecall(id, time, from);
+            return;
+        }
+        noteRecallPreview(from, "", time);
+    }
+
+    private void noteRecallPreview(String from, String to, long time) {
+        String peer = self.equals(from) ? to : from;
+        if (peer == null || peer.isEmpty()) {
+            return;
+        }
+        Person person = people.get(peer);
+        if (person == null) {
+            return;
+        }
+        if (time > 0 && person.time > time) {
+            return;
+        }
+        person.preview = ChatTexts.notice(from, self.equals(from));
+        if (time > 0) {
+            person.time = time;
+        }
+        renderLists();
+    }
+
+    private void applyDmRecall(String id, long time, String from) {
+        Item item = find(id);
+        if (item == null) {
+            return;
+        }
+        long next = time > 0 ? time : item.record.time();
+        String who = from == null || from.isEmpty() ? item.record.from() : from;
+        item.undelivered = false;
+        item.record = new ChatRecord(item.record.id(), who, item.record.to(), next, "recall", "", "", 0L, "", item.record.read());
+        picked.remove(id);
+        String peer = peerOf(item.record);
+        if (selectedGroup.isEmpty() && peer.equals(selected)) {
+            syncPreview();
+            renderMessages(false);
+            renderLists();
+            return;
+        }
+        Person person = people.get(peer);
+        if (person != null && person.time <= next) {
+            person.preview = ChatTexts.notice(who, self.equals(who));
+            if (next > 0) {
+                person.time = next;
+            }
+            renderLists();
+        }
+    }
+
+    private void removeDm(String id) {
+        Item item = find(id);
+        if (item == null) {
+            return;
+        }
+        String peer = peerOf(item.record);
+        long time = item.record.time();
+        items.remove(item);
+        picked.remove(id);
+        if (selectedGroup.isEmpty() && peer.equals(selected)) {
+            syncPreview();
+            renderMessages(false);
+            renderLists();
+            return;
+        }
+        Person person = people.get(peer);
+        if (person == null || person.time > time) {
+            return;
+        }
+        ChatRecord last = null;
+        for (Item kept : items) {
+            if (!peer.equals(peerOf(kept.record))) {
+                continue;
+            }
+            if (last == null || kept.record.time() >= last.time()) {
+                last = kept.record;
+            }
+        }
+        person.preview = last == null ? "" : previewRecord(last);
+        if (last != null && last.time() > 0) {
+            person.time = last.time();
+        }
+        renderLists();
+    }
+
+    private boolean removeGroupLine(String id) {
+        boolean found = false;
+        for (int index = 0; index < groupItems.size(); index++) {
+            if (id.equals(groupItems.get(index).id())) {
+                groupItems.remove(index);
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            return false;
+        }
+        picked.remove(id);
+        syncPreview();
+        renderMessages(false);
+        renderLists();
+        return true;
+    }
+
+    private void syncPreview() {
+        if (!selectedGroup.isEmpty()) {
+            Room room = rooms.get(selectedGroup);
+            if (room == null) {
+                return;
+            }
+            GroupLine last = lastShownGroup();
+            room.preview = last == null ? "" : previewLine(last);
+            if (last != null && last.time() > 0) {
+                room.time = last.time();
+            }
+            return;
+        }
+        if (selected.isEmpty()) {
+            return;
+        }
+        Person person = people.get(selected);
+        if (person == null) {
+            return;
+        }
+        ChatRecord last = lastRecord();
+        person.preview = last == null ? "" : previewRecord(last);
+        if (last != null && last.time() > 0) {
+            person.time = last.time();
+        }
+    }
+
+    private GroupLine lastShownGroup() {
+        for (int index = groupItems.size() - 1; index >= 0; index--) {
+            GroupLine line = groupItems.get(index);
+            if ("system".equals(line.kind()) && "群已解散".equals(line.body())) {
+                continue;
+            }
+            return line;
+        }
+        return null;
+    }
+
+    private String previewRecord(ChatRecord record) {
+        if (record == null) {
+            return "";
+        }
+        if ("recall".equals(record.kind())) {
+            return ChatTexts.notice(record.from(), self.equals(record.from()));
+        }
+        return ChatTexts.preview(record.kind(), record.body(), record.filename(), self.equals(record.from()));
+    }
+
+    private String previewLine(GroupLine line) {
+        if ("recall".equals(line.kind())) {
+            return ChatTexts.notice(line.from(), self.equals(line.from()));
+        }
+        if ("ding".equals(line.kind()) && self.equals(line.from()) && !line.target().isEmpty()) {
+            return "提醒" + line.target() + "查看";
+        }
+        if ("file".equals(line.kind())) {
+            String name = line.filename().isEmpty() ? line.body() : line.filename();
+            return "[文件] " + name;
+        }
+        if ("text".equals(line.kind()) && Transcript.parse(line.body()) != null) {
+            return "聊天记录";
+        }
+        String body = line.body();
+        return body == null ? "" : body;
+    }
+
+    private HBox centeredNotice(String text) {
+        Label label = new Label(text == null ? "" : text);
+        label.setWrapText(true);
+        label.setAlignment(Pos.CENTER);
+        label.setMaxWidth(Double.MAX_VALUE);
+        label.getStyleClass().add("system-line");
+        HBox row = new HBox(label);
+        row.setAlignment(Pos.CENTER);
+        row.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(label, Priority.ALWAYS);
+        return row;
     }
 
     private HBox finishPick(HBox row, String id) {
@@ -1697,6 +2089,9 @@ public final class MainView {
 
     private HBox line(Item item) {
         ChatRecord record = item.record;
+        if ("recall".equals(record.kind())) {
+            return centeredNotice(ChatTexts.notice(record.from(), self.equals(record.from())));
+        }
         boolean mine = self.equals(record.from());
         Node bubble = bubble(item, mine, mine);
         String pickId = pickable(record.kind()) ? record.id() : null;
@@ -1892,8 +2287,10 @@ public final class MainView {
                 return;
             }
             String value = text.get();
+        Runnable delete = canDelete(id) ? () -> confirmDelete(List.of(id)) : null;
+        Runnable recall = canRecall(id) ? () -> confirmRecall(List.of(id)) : null;
         messageMenu.show(bubble, event.getScreenX(), event.getScreenY(), value == null ? "" : value,
-                () -> beginPick(id), () -> forwardSingle(id));
+                () -> beginPick(id), () -> forwardSingle(id), delete, recall);
         });
     }
 
@@ -1916,6 +2313,14 @@ public final class MainView {
     }
 
     private Node groupLine(GroupLine line) {
+        if ("recall".equals(line.kind())) {
+            Label label = new Label(ChatTexts.notice(line.from(), self.equals(line.from())));
+            label.setWrapText(true);
+            label.setMaxWidth(Double.MAX_VALUE);
+            label.setAlignment(Pos.CENTER);
+            label.getStyleClass().add("system-line");
+            return label;
+        }
         if ("system".equals(line.kind())) {
             Label label = new Label(line.body());
             label.setWrapText(true);
@@ -3119,6 +3524,14 @@ interface ShellActions {
     void markRead(String username);
 
     void unfriend(String username);
+
+    void hideMessage(String id);
+
+    void recallMessage(String id);
+
+    void hideGroupMessage(String groupId, String id);
+
+    void recallGroupMessage(String groupId, String id);
 
     void changePassword(String oldPassword, String newPassword);
 

@@ -692,6 +692,13 @@
     -fx-faint-focus-color: transparent;
 }
 
+.root .button.message-menu-copy:disabled,
+.root .button.message-menu-copy:disabled:hover {
+    -fx-text-fill: -qq-muted;
+    -fx-cursor: default;
+    -fx-opacity: 1;
+}
+
 .message-menu .label.message-menu-locked {
     -fx-text-fill: -qq-muted;
     -fx-font-size: 14px;

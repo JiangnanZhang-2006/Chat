@@ -14,6 +14,8 @@ public final class GroupDatabase {
     private static final String FILE_VISIBLE =
             " AND (kind <> 'file' OR from_username = ? OR EXISTS ("
                     + "SELECT 1 FROM group_file_state s WHERE s.message_id = group_message.id AND s.username = ?)) ";
+    private static final String NOT_HIDDEN =
+            " AND NOT EXISTS (SELECT 1 FROM group_message_hide h WHERE h.message_id = group_message.id AND h.username = ?) ";
 
     public record Seat(String username, String role, long joined, long left, boolean hidden, long lastRead) {
     }
@@ -294,6 +296,48 @@ public final class GroupDatabase {
         }
     }
 
+    public boolean hideLine(String username, String groupId, String id) throws SQLException {
+        StoredLine stored = line(id);
+        if (stored == null || username == null || username.isEmpty() || groupId == null || !groupId.equals(groupOfLine(id))) {
+            return false;
+        }
+        if (!"text".equals(stored.kind()) && !"file".equals(stored.kind())) {
+            return false;
+        }
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "INSERT IGNORE INTO group_message_hide (username, message_id) VALUES (?, ?)")) {
+            statement.setString(1, username);
+            statement.setString(2, id);
+            statement.executeUpdate();
+        }
+        return true;
+    }
+
+    public boolean isHidden(String username, String id) throws SQLException {
+        if (username == null || username.isEmpty() || id == null || id.isEmpty()) {
+            return false;
+        }
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT 1 FROM group_message_hide WHERE username = ? AND message_id = ?")) {
+            statement.setString(1, username);
+            statement.setString(2, id);
+            try (ResultSet rs = statement.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    public void markRecall(String id) throws SQLException {
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE group_message SET kind = 'recall', body = '' WHERE id = ?")) {
+            statement.setString(1, id);
+            statement.executeUpdate();
+        }
+    }
+
     public String groupOfLine(String id) throws SQLException {
         try (Connection connection = database.connect();
              PreparedStatement statement = connection.prepareStatement(
@@ -315,12 +359,14 @@ public final class GroupDatabase {
                              + "WHERE group_id = ? AND (target_username IS NULL OR target_username = ? "
                              + "OR (kind = 'ding' AND from_username = ?)) "
                              + FILE_VISIBLE
+                             + NOT_HIDDEN
                              + "ORDER BY time_ms ASC, id ASC")) {
             statement.setString(1, groupId);
             statement.setString(2, viewer);
             statement.setString(3, viewer);
             statement.setString(4, viewer);
             statement.setString(5, viewer);
+            statement.setString(6, viewer);
             try (ResultSet rs = statement.executeQuery()) {
                 List<StoredLine> lines = new ArrayList<>();
                 while (rs.next()) {
@@ -338,12 +384,14 @@ public final class GroupDatabase {
                              + "WHERE group_id = ? AND (target_username IS NULL OR target_username = ? "
                              + "OR (kind = 'ding' AND from_username = ?)) "
                              + FILE_VISIBLE
+                             + NOT_HIDDEN
                              + "ORDER BY time_ms DESC, id DESC LIMIT 1")) {
             statement.setString(1, groupId);
             statement.setString(2, viewer);
             statement.setString(3, viewer);
             statement.setString(4, viewer);
             statement.setString(5, viewer);
+            statement.setString(6, viewer);
             try (ResultSet rs = statement.executeQuery()) {
                 if (!rs.next()) {
                     return null;
@@ -363,6 +411,9 @@ public final class GroupDatabase {
                      "SELECT COUNT(*) FROM group_message WHERE group_id = ? AND time_ms > ? AND time_ms >= ? "
                              + "AND (target_username IS NULL OR target_username = ?) "
                              + "AND from_username <> ? "
+                             + "AND kind <> 'recall' "
+                             + "AND NOT EXISTS (SELECT 1 FROM group_message_hide h "
+                             + "WHERE h.message_id = group_message.id AND h.username = ?) "
                              + "AND (kind <> 'file' OR EXISTS (SELECT 1 FROM group_file_state s "
                              + "WHERE s.message_id = group_message.id AND s.username = ?))")) {
             statement.setString(1, groupId);
@@ -371,6 +422,7 @@ public final class GroupDatabase {
             statement.setString(4, username);
             statement.setString(5, username);
             statement.setString(6, username);
+            statement.setString(7, username);
             try (ResultSet rs = statement.executeQuery()) {
                 if (!rs.next()) {
                     return 0;
