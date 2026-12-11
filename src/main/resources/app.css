@@ -699,6 +699,32 @@
     -fx-opacity: 1;
 }
 
+.quote-strip {
+    -fx-background-color: -qq-selected;
+    -fx-background-radius: 6;
+    -fx-padding: 4 8 4 8;
+    -fx-alignment: center-left;
+}
+
+.root .label.quote-text {
+    -fx-text-fill: -qq-muted;
+    -fx-font-size: 12px;
+}
+
+.root .button.quote-close,
+.root .button.quote-close:hover,
+.root .button.quote-close:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-border-color: transparent;
+    -fx-text-fill: -qq-muted;
+    -fx-font-size: 14px;
+    -fx-padding: 0 4 0 4;
+    -fx-cursor: hand;
+    -fx-focus-color: transparent;
+    -fx-faint-focus-color: transparent;
+}
+
 .message-menu .label.message-menu-locked {
     -fx-text-fill: -qq-muted;
     -fx-font-size: 14px;

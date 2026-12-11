@@ -17,6 +17,45 @@ public final class ChatTexts {
     private ChatTexts() {
     }
 
+    public static String quoteSummary(String kind, String body, String filename) {
+        if ("file".equals(kind)) {
+            String name = filename == null || filename.isEmpty() ? (body == null ? "" : body) : filename;
+            return "[文件] " + name;
+        }
+        if ("text".equals(kind) && Transcript.parse(body) != null) {
+            return "聊天记录";
+        }
+        return firstLine(body);
+    }
+
+    public static String firstLine(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        String first = "";
+        boolean more = false;
+        for (String line : text.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1)) {
+            String trimmed = line.strip();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            if (first.isEmpty()) {
+                first = trimmed;
+                continue;
+            }
+            more = true;
+            break;
+        }
+        if (first.length() > 200) {
+            first = first.substring(0, 200);
+            more = true;
+        }
+        if (!more || first.endsWith("...") || first.endsWith("…")) {
+            return first;
+        }
+        return first + "...";
+    }
+
     public static String preview(String kind, String body, String filename, boolean mine) {
         if ("file".equals(kind)) {
             String name = filename == null ? "" : filename;

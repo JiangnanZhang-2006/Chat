@@ -11,6 +11,7 @@ import qq.protocol.ChatTexts;
 import qq.protocol.GroupLine;
 import qq.protocol.GroupView;
 import qq.protocol.PersonView;
+import qq.protocol.Quote;
 import qq.protocol.SessionView;
 
 import java.io.File;
@@ -218,11 +219,11 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     @Override
-    public void onIncomingText(String id, String from, String text, long time) {
+    public void onIncomingText(String id, String from, String text, long time, Quote quote, String pieces) {
         if (mainView == null) {
             return;
         }
-        mainView.incoming(new ChatRecord(id, from, session.selfName(), time, "text", text, "", 0L, "", false));
+        mainView.incoming(new ChatRecord(id, from, session.selfName(), time, "text", text, "", 0L, "", false, quote, pieces));
     }
 
     @Override
@@ -375,6 +376,13 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     @Override
+    public void onQuoteGone(String id, String from, String to, String groupId) {
+        if (mainView != null) {
+            mainView.quoteGone(id, from, to, groupId);
+        }
+    }
+
+    @Override
     public void onFileStatus(String id, String status, long time) {
         if (mainView != null) {
             mainView.fileStatus(id, status, time);
@@ -382,12 +390,13 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     @Override
-    public void onFileIncoming(String id, String from, String filename, long length, long time, boolean replay) {
+    public void onFileIncoming(String id, String from, String filename, long length, long time, boolean replay, Quote quote) {
         if (mainView == null || replay) {
             return;
         }
         long stamp = time > 0 ? time : System.currentTimeMillis();
-        mainView.incoming(new ChatRecord(id, from, session.selfName(), stamp, "file", filename, filename, length, "waiting", false));
+        mainView.incoming(new ChatRecord(
+                id, from, session.selfName(), stamp, "file", filename, filename, length, "waiting", false, quote, ""));
     }
 
     @Override
@@ -527,8 +536,8 @@ public final class ClientUi implements ClientListener, ShellActions {
         session.loadGroup(groupId);
     }
 
-    public void sendGroup(String groupId, String text, String id) {
-        session.sendGroup(groupId, text, id);
+    public void sendGroup(String groupId, String text, String id, Quote quote, String pieces) {
+        session.sendGroup(groupId, text, id, quote, pieces);
     }
 
     public void renameGroup(String groupId, String name) {
@@ -623,20 +632,20 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     @Override
-    public void sendText(String to, String text, String id) {
-        session.sendChat(to, text, id);
+    public void sendText(String to, String text, String id, Quote quote, String pieces) {
+        session.sendChat(to, text, id, quote, pieces);
     }
 
     @Override
-    public void sendFile(String to, File file, String id) {
-        if (!session.offerFile(to, file, id) && mainView != null) {
+    public void sendFile(String to, File file, String id, Quote quote) {
+        if (!session.offerFile(to, file, id, quote) && mainView != null) {
             mainView.fail(id);
         }
     }
 
     @Override
-    public void sendGroupFile(String groupId, File file, String id) {
-        session.offerGroupFile(groupId, file, id);
+    public void sendGroupFile(String groupId, File file, String id, Quote quote) {
+        session.offerGroupFile(groupId, file, id, quote);
     }
 
     @Override

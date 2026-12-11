@@ -30,6 +30,11 @@ CREATE TABLE IF NOT EXISTS message (
     file_length BIGINT NULL,
     file_status VARCHAR(32) NULL,
     read_flag TINYINT NOT NULL DEFAULT 0,
+    quote_id VARCHAR(64) NULL,
+    quote_name VARCHAR(64) NULL,
+    quote_text TEXT NULL,
+    quote_gone TINYINT NOT NULL DEFAULT 0,
+    piece_quotes TEXT NULL,
     INDEX idx_message_from (from_username, to_username, time_ms),
     INDEX idx_message_to (to_username, from_username, time_ms)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -68,6 +73,11 @@ CREATE TABLE IF NOT EXISTS group_message (
     kind VARCHAR(16) NOT NULL,
     body TEXT NOT NULL,
     target_username VARCHAR(64) NULL,
+    quote_id VARCHAR(64) NULL,
+    quote_name VARCHAR(64) NULL,
+    quote_text TEXT NULL,
+    quote_gone TINYINT NOT NULL DEFAULT 0,
+    piece_quotes TEXT NULL,
     INDEX idx_group_message (group_id, time_ms)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

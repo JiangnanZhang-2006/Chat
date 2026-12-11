@@ -5,6 +5,7 @@ import qq.protocol.ChatTexts;
 import qq.protocol.GroupLine;
 import qq.protocol.GroupMember;
 import qq.protocol.GroupView;
+import qq.protocol.Quote;
 import qq.protocol.Msg;
 import qq.protocol.Wire;
 import qq.server.db.Database;
@@ -49,7 +50,7 @@ final class GroupHub {
             case "group_admin" -> admin(session, msg.str("groupId"), msg.str("username"), msg.bool("admin"));
             case "group_disband" -> disband(session, msg.str("groupId"));
             case "group_hide" -> hide(session, msg.str("groupId"));
-            case "group_text" -> text(session, msg.str("groupId"), msg.str("id"), msg.str("text"));
+            case "group_text" -> text(session, msg);
             case "group_file" -> file(session, msg);
             case "group_hide_message" -> hideMessage(session, msg.str("groupId"), msg.str("id"));
             case "group_recall_message" -> recallMessage(session, msg.str("groupId"), msg.str("id"));
@@ -308,7 +309,10 @@ final class GroupHub {
         gone(session.username(), groupId);
     }
 
-    private void text(Session session, String groupId, String id, String text) throws SQLException, IOException {
+    private void text(Session session, Msg msg) throws SQLException, IOException {
+        String groupId = msg.str("groupId");
+        String id = msg.str("id");
+        String text = msg.str("text");
         GroupDatabase.Seat seat = current(session.username(), groupId);
         if (seat == null) {
             fail(session, "没有权限", id);
@@ -328,12 +332,16 @@ final class GroupHub {
         if (recallAhead.claim(id, session.username())) {
             GroupDatabase.StoredLine recalled = groups.insertLine(
                     id, groupId, session.username(), time, "recall", "", "");
+            groups.fadeQuotes(groupId, id);
             broadcastLine(groupId, recalled, "");
             publish(groupId);
+            tellQuoteGone(groupId, id);
             return;
         }
+        Quote quote = Quotes.room(groups, groupId, Quotes.read(msg));
+        String pieces = Quotes.pieces(msg);
         GroupDatabase.StoredLine stored = groups.insertLine(
-                id, groupId, session.username(), time, "text", text, "");
+                id, groupId, session.username(), time, "text", text, "", quote, pieces);
         broadcastLine(groupId, stored, "");
         publish(groupId);
     }
@@ -363,10 +371,13 @@ final class GroupHub {
         if (recallAhead.claim(id, session.username())) {
             GroupDatabase.StoredLine recalled = groups.insertLine(
                     id, groupId, session.username(), time, "recall", "", "");
+            groups.fadeQuotes(groupId, id);
             broadcastLine(groupId, recalled, "");
             publish(groupId);
+            tellQuoteGone(groupId, id);
             return;
         }
+        Quote quote = Quotes.room(groups, groupId, Quotes.read(msg));
         List<String> recipients = new ArrayList<>();
         for (GroupDatabase.Seat member : groups.seats(groupId)) {
             if (member.left() != 0 || member.hidden() || session.username().equals(member.username())) {
@@ -374,7 +385,7 @@ final class GroupHub {
             }
             recipients.add(member.username());
         }
-        groups.insertFile(id, groupId, session.username(), time, name, length, recipients);
+        groups.insertFile(id, groupId, session.username(), time, name, length, recipients, quote);
         for (String recipient : recipients) {
             files.offer(session, recipient, name, length, id, time, groupId);
         }
@@ -689,12 +700,24 @@ final class GroupHub {
         }
         groups.markRecall(id);
         files.stop(id);
+        groups.fadeQuotes(groupId, id);
         GroupDatabase.StoredLine next = groups.line(id);
         if (next != null) {
             broadcastLine(groupId, next, "");
         }
         publish(groupId);
         answer(session, "group_recall_result", id, true, "");
+        tellQuoteGone(groupId, id);
+    }
+
+    private void tellQuoteGone(String groupId, String id) throws SQLException {
+        Msg notice = Msg.of("quote_gone").put("id", id).put("groupId", groupId);
+        for (GroupDatabase.Seat seat : groups.seats(groupId)) {
+            if (seat.left() != 0 || seat.hidden()) {
+                continue;
+            }
+            online.send(seat.username(), notice);
+        }
     }
 
     private static void answer(Session session, String type, String id, boolean ok, String message) throws IOException {

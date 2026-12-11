@@ -6,6 +6,7 @@ import qq.protocol.ChatRecord;
 import qq.protocol.ChatTexts;
 import qq.protocol.Msg;
 import qq.protocol.PersonView;
+import qq.protocol.Quote;
 import qq.protocol.SessionView;
 import qq.protocol.Wire;
 import qq.server.db.Database;
@@ -383,14 +384,18 @@ final class Router {
             ChatRecord recalled = new ChatRecord(id, me, to, time, "recall", "", "", 0L, "", false);
             try {
                 database.insert(recalled);
+                database.fadeQuotes(id, me, to);
             } catch (SQLException ex) {
                 sendChatFail(session, id, to);
                 return;
             }
             Wire.send(session.out(), Msg.of("chat_ack").put("id", id).put("to", to).put("time", time));
+            tellQuoteGone(me, to, id);
             return;
         }
-        ChatRecord record = new ChatRecord(id, me, to, time, "text", text, "", 0L, "", false);
+        Quote quote = Quotes.direct(database, me, to, Quotes.read(msg));
+        String pieces = Quotes.pieces(msg);
+        ChatRecord record = new ChatRecord(id, me, to, time, "text", text, "", 0L, "", false, quote, pieces);
         try {
             database.insert(record);
             if (hideAhead.claim(id, me)) {
@@ -411,7 +416,8 @@ final class Router {
                     .put("from", me)
                     .put("to", to)
                     .put("text", text)
-                    .put("time", time));
+                    .put("time", time)
+                    .putQuote(quote, pieces));
         } catch (IOException ex) {
             target.closeSocket();
         }
@@ -433,10 +439,13 @@ final class Router {
         long time = System.currentTimeMillis();
         if (recallAhead.claim(id, me)) {
             database.insert(new ChatRecord(id, me, to, time, "recall", "", "", 0L, "", false));
+            database.fadeQuotes(id, me, to);
             Wire.send(session.out(), Msg.of("chat_ack").put("id", id).put("to", to).put("time", time));
+            tellQuoteGone(me, to, id);
             return;
         }
-        database.insert(new ChatRecord(id, me, to, time, "file", filename, filename, length, "waiting", false));
+        Quote quote = Quotes.direct(database, me, to, Quotes.read(msg));
+        database.insert(new ChatRecord(id, me, to, time, "file", filename, filename, length, "waiting", false, quote, ""));
         if (hideAhead.claim(id, me)) {
             database.hideMessage(me, id);
         }
@@ -447,7 +456,7 @@ final class Router {
                 .put("to", to)
                 .put("filename", filename)
                 .put("length", length));
-        files.offer(session, to, filename, length, id, time, "");
+        files.offer(session, to, filename, length, id, time, "", quote);
     }
 
     private void hideMessage(Session session, String id) throws SQLException, IOException {
@@ -489,9 +498,19 @@ final class Router {
         ChatRecord next = database.findMessage(id);
         long time = next == null ? existing.time() : next.time();
         String to = existing.to();
+        database.fadeQuotes(id, me, to);
         answer(session, "recall_result", id, true, "", time, me, to);
         if (!me.equals(to) && !database.isHidden(to, id)) {
             online.send(to, Msg.of("recalled").put("id", id).put("from", me).put("time", time));
+        }
+        tellQuoteGone(me, to, id);
+    }
+
+    private void tellQuoteGone(String left, String right, String id) {
+        Msg notice = Msg.of("quote_gone").put("id", id).put("from", left).put("to", right);
+        online.send(left, notice);
+        if (!left.equals(right)) {
+            online.send(right, notice);
         }
     }
 

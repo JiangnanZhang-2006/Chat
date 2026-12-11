@@ -1,6 +1,8 @@
 package qq.server.db;
 
 import qq.protocol.GroupLine;
+import qq.protocol.PieceQuotes;
+import qq.protocol.Quote;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -20,7 +22,20 @@ public final class GroupDatabase {
     public record Seat(String username, String role, long joined, long left, boolean hidden, long lastRead) {
     }
 
-    public record StoredLine(String id, String from, long time, String kind, String body, String target) {
+    public record StoredLine(String id, String from, long time, String kind, String body, String target, Quote quote,
+                             String pieces) {
+        public StoredLine(String id, String from, long time, String kind, String body, String target) {
+            this(id, from, time, kind, body, target, Quote.NONE, "");
+        }
+
+        public StoredLine {
+            if (quote == null) {
+                quote = Quote.NONE;
+            }
+            if (pieces == null) {
+                pieces = "";
+            }
+        }
     }
 
     public record FileState(String username, String status) {
@@ -262,10 +277,18 @@ public final class GroupDatabase {
 
     public StoredLine insertLine(String id, String groupId, String from, long time, String kind, String body, String target)
             throws SQLException {
+        return insertLine(id, groupId, from, time, kind, body, target, Quote.NONE, "");
+    }
+
+    public StoredLine insertLine(String id, String groupId, String from, long time, String kind, String body,
+                                 String target, Quote quote, String pieces) throws SQLException {
+        Quote value = quote == null ? Quote.NONE : quote;
+        String nested = pieces == null ? "" : pieces;
         try (Connection connection = database.connect();
              PreparedStatement statement = connection.prepareStatement(
-                     "INSERT INTO group_message (id, group_id, from_username, time_ms, kind, body, target_username) "
-                             + "VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+                     "INSERT INTO group_message (id, group_id, from_username, time_ms, kind, body, target_username, "
+                             + "quote_id, quote_name, quote_text, quote_gone, piece_quotes) "
+                             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
             statement.setString(1, id);
             statement.setString(2, groupId);
             statement.setString(3, from);
@@ -277,15 +300,17 @@ public final class GroupDatabase {
             } else {
                 statement.setString(7, target);
             }
+            bindQuote(statement, 8, value);
+            statement.setString(12, nested.isEmpty() ? null : nested);
             statement.executeUpdate();
-            return new StoredLine(id, from, time, kind, body, target == null ? "" : target);
+            return new StoredLine(id, from, time, kind, body, target == null ? "" : target, value, nested);
         }
     }
 
     public StoredLine line(String id) throws SQLException {
         try (Connection connection = database.connect();
              PreparedStatement statement = connection.prepareStatement(
-                     "SELECT id, group_id, from_username, time_ms, kind, body, target_username FROM group_message WHERE id = ?")) {
+                     "SELECT id, group_id, from_username, time_ms, kind, body, target_username, quote_id, quote_name, quote_text, quote_gone, piece_quotes FROM group_message WHERE id = ?")) {
             statement.setString(1, id);
             try (ResultSet rs = statement.executeQuery()) {
                 if (!rs.next()) {
@@ -355,7 +380,7 @@ public final class GroupDatabase {
     public List<StoredLine> history(String groupId, String viewer) throws SQLException {
         try (Connection connection = database.connect();
              PreparedStatement statement = connection.prepareStatement(
-                     "SELECT id, group_id, from_username, time_ms, kind, body, target_username FROM group_message "
+                     "SELECT id, group_id, from_username, time_ms, kind, body, target_username, quote_id, quote_name, quote_text, quote_gone, piece_quotes FROM group_message "
                              + "WHERE group_id = ? AND (target_username IS NULL OR target_username = ? "
                              + "OR (kind = 'ding' AND from_username = ?)) "
                              + FILE_VISIBLE
@@ -380,7 +405,7 @@ public final class GroupDatabase {
     public StoredLine lastLine(String groupId, String viewer) throws SQLException {
         try (Connection connection = database.connect();
              PreparedStatement statement = connection.prepareStatement(
-                     "SELECT id, group_id, from_username, time_ms, kind, body, target_username FROM group_message "
+                     "SELECT id, group_id, from_username, time_ms, kind, body, target_username, quote_id, quote_name, quote_text, quote_gone, piece_quotes FROM group_message "
                              + "WHERE group_id = ? AND (target_username IS NULL OR target_username = ? "
                              + "OR (kind = 'ding' AND from_username = ?)) "
                              + FILE_VISIBLE
@@ -523,7 +548,7 @@ public final class GroupDatabase {
     public GroupLine toLine(StoredLine stored, String viewer) throws SQLException {
         int unread = "text".equals(stored.kind) ? unreadCount(stored.id) : 0;
         if (!"file".equals(stored.kind)) {
-            return new GroupLine(stored.id, stored.from, stored.time, stored.kind, stored.body, stored.target, unread);
+            return quoted(new GroupLine(stored.id, stored.from, stored.time, stored.kind, stored.body, stored.target, unread), stored);
         }
         String filename = stored.body;
         long length = 0L;
@@ -539,13 +564,20 @@ public final class GroupDatabase {
             }
         }
         if (viewer != null && viewer.equals(stored.from)) {
-            return new GroupLine(
+            return quoted(new GroupLine(
                     stored.id, stored.from, stored.time, stored.kind, stored.body, stored.target, unread,
-                    filename, length, "", countPending(stored.id), countWaiting(stored.id));
+                    filename, length, "", countPending(stored.id), countWaiting(stored.id)), stored);
         }
-        return new GroupLine(
+        return quoted(new GroupLine(
                 stored.id, stored.from, stored.time, stored.kind, stored.body, stored.target, unread,
-                filename, length, fileStatus(stored.id, viewer), 0, 0);
+                filename, length, fileStatus(stored.id, viewer), 0, 0), stored);
+    }
+
+    private static GroupLine quoted(GroupLine line, StoredLine stored) {
+        return new GroupLine(
+                line.id(), line.from(), line.time(), line.kind(), line.body(), line.target(), line.unread(),
+                line.filename(), line.length(), line.fileStatus(), line.pending(), line.waiting(),
+                stored.quote(), stored.pieces());
     }
 
     public boolean isGroupFile(String messageId) throws SQLException {
@@ -564,17 +596,24 @@ public final class GroupDatabase {
 
     public void insertFile(String id, String groupId, String from, long time, String filename, long length,
                            List<String> recipients) throws SQLException {
+        insertFile(id, groupId, from, time, filename, length, recipients, Quote.NONE);
+    }
+
+    public void insertFile(String id, String groupId, String from, long time, String filename, long length,
+                           List<String> recipients, Quote quote) throws SQLException {
         try (Connection connection = database.connect()) {
             connection.setAutoCommit(false);
             try {
                 try (PreparedStatement statement = connection.prepareStatement(
-                        "INSERT INTO group_message (id, group_id, from_username, time_ms, kind, body, target_username) "
-                                + "VALUES (?, ?, ?, ?, 'file', ?, NULL)")) {
+                        "INSERT INTO group_message (id, group_id, from_username, time_ms, kind, body, target_username, "
+                                + "quote_id, quote_name, quote_text, quote_gone) "
+                                + "VALUES (?, ?, ?, ?, 'file', ?, NULL, ?, ?, ?, ?)")) {
                     statement.setString(1, id);
                     statement.setString(2, groupId);
                     statement.setString(3, from);
                     statement.setLong(4, time);
                     statement.setString(5, filename);
+                    bindQuote(statement, 6, quote);
                     statement.executeUpdate();
                 }
                 try (PreparedStatement statement = connection.prepareStatement(
@@ -781,13 +820,71 @@ public final class GroupDatabase {
 
     private static StoredLine readLine(ResultSet rs) throws SQLException {
         String target = rs.getString("target_username");
+        String quoteId = rs.getString("quote_id");
+        String quoteName = rs.getString("quote_name");
+        String quoteText = rs.getString("quote_text");
+        boolean gone = rs.getInt("quote_gone") == 1;
+        Quote quote = new Quote(quoteId, quoteName, quoteText, gone);
+        String pieces = rs.getString("piece_quotes");
         return new StoredLine(
                 rs.getString("id"),
                 rs.getString("from_username"),
                 rs.getLong("time_ms"),
                 rs.getString("kind"),
                 rs.getString("body"),
-                target == null ? "" : target);
+                target == null ? "" : target,
+                quote.present() ? quote : Quote.NONE,
+                pieces == null ? "" : pieces);
+    }
+
+    public void fadeQuotes(String groupId, String id) throws SQLException {
+        if (groupId == null || groupId.isEmpty() || id == null || id.isEmpty()) {
+            return;
+        }
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE group_message SET quote_gone = 1, quote_name = '', quote_text = '' "
+                             + "WHERE group_id = ? AND quote_id = ?")) {
+            statement.setString(1, groupId);
+            statement.setString(2, id);
+            statement.executeUpdate();
+        }
+        try (Connection connection = database.connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT id, piece_quotes FROM group_message WHERE group_id = ? AND piece_quotes LIKE ?")) {
+            statement.setString(1, groupId);
+            statement.setString(2, "%" + id + "%");
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    String raw = rs.getString("piece_quotes");
+                    String next = PieceQuotes.markGone(raw, id);
+                    if (next.equals(raw == null ? "" : raw)) {
+                        continue;
+                    }
+                    try (PreparedStatement update = connection.prepareStatement(
+                            "UPDATE group_message SET piece_quotes = ? WHERE id = ?")) {
+                        update.setString(1, next.isEmpty() ? null : next);
+                        update.setString(2, rs.getString("id"));
+                        update.executeUpdate();
+                    }
+                }
+            }
+        }
+    }
+
+    private static void bindQuote(PreparedStatement statement, int start, Quote quote) throws SQLException {
+        Quote value = quote == null ? Quote.NONE : quote;
+        if (!value.present()) {
+            statement.setNull(start, Types.VARCHAR);
+            statement.setNull(start + 1, Types.VARCHAR);
+            statement.setNull(start + 2, Types.VARCHAR);
+            statement.setInt(start + 3, 0);
+            return;
+        }
+        statement.setString(start, value.id().isEmpty() ? null : value.id());
+        statement.setString(start + 1, value.gone() ? "" : value.name());
+        statement.setString(start + 2, value.gone() ? "" : value.text());
+        statement.setInt(start + 3, value.gone() ? 1 : 0);
     }
 
     private static boolean isDuplicate(SQLException ex) {

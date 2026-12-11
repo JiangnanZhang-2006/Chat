@@ -4,6 +4,8 @@ import qq.protocol.Avatar;
 import qq.protocol.AvatarColors;
 import qq.protocol.ChatRecord;
 import qq.protocol.ChatTexts;
+import qq.protocol.PieceQuotes;
+import qq.protocol.Quote;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -489,8 +491,8 @@ public final class Database {
     public ChatRecord insert(ChatRecord record) throws SQLException {
         try (Connection connection = connect();
              PreparedStatement statement = connection.prepareStatement(
-                     "INSERT INTO message (id, from_username, to_username, time_ms, kind, body, filename, file_length, file_status, read_flag) "
-                             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                     "INSERT INTO message (id, from_username, to_username, time_ms, kind, body, filename, file_length, file_status, read_flag, quote_id, quote_name, quote_text, quote_gone, piece_quotes) "
+                             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
             statement.setString(1, record.id());
             statement.setString(2, record.from());
             statement.setString(3, record.to());
@@ -505,6 +507,7 @@ public final class Database {
             }
             statement.setString(9, emptyToNull(record.fileStatus()));
             statement.setInt(10, record.read() ? 1 : 0);
+            bindQuote(statement, 11, record.quote(), record.pieceQuotes());
             statement.executeUpdate();
             return record;
         } catch (SQLException ex) {
@@ -522,7 +525,7 @@ public final class Database {
     public List<ChatRecord> history(String username, String peer) throws SQLException {
         try (Connection connection = connect();
              PreparedStatement statement = connection.prepareStatement(
-                     "SELECT id, from_username, to_username, time_ms, kind, body, filename, file_length, file_status, read_flag "
+                     "SELECT id, from_username, to_username, time_ms, kind, body, filename, file_length, file_status, read_flag, quote_id, quote_name, quote_text, quote_gone, piece_quotes "
                              + "FROM message WHERE ((from_username = ? AND to_username = ?) OR (from_username = ? AND to_username = ?)) "
                              + "AND NOT EXISTS (SELECT 1 FROM message_hide h WHERE h.message_id = message.id AND h.username = ?) "
                              + "ORDER BY time_ms ASC, id ASC")) {
@@ -587,6 +590,16 @@ public final class Database {
         addColumn(connection, "ALTER TABLE user ADD COLUMN avatar_color CHAR(7) NULL");
         addColumn(connection, "ALTER TABLE user ADD COLUMN avatar_mime VARCHAR(64) NULL");
         addColumn(connection, "ALTER TABLE user ADD COLUMN avatar_bytes MEDIUMBLOB NULL");
+        addColumn(connection, "ALTER TABLE message ADD COLUMN quote_id VARCHAR(64) NULL");
+        addColumn(connection, "ALTER TABLE message ADD COLUMN quote_name VARCHAR(64) NULL");
+        addColumn(connection, "ALTER TABLE message ADD COLUMN quote_text TEXT NULL");
+        addColumn(connection, "ALTER TABLE message ADD COLUMN quote_gone TINYINT NOT NULL DEFAULT 0");
+        addColumn(connection, "ALTER TABLE message ADD COLUMN piece_quotes TEXT NULL");
+        addColumn(connection, "ALTER TABLE group_message ADD COLUMN quote_id VARCHAR(64) NULL");
+        addColumn(connection, "ALTER TABLE group_message ADD COLUMN quote_name VARCHAR(64) NULL");
+        addColumn(connection, "ALTER TABLE group_message ADD COLUMN quote_text TEXT NULL");
+        addColumn(connection, "ALTER TABLE group_message ADD COLUMN quote_gone TINYINT NOT NULL DEFAULT 0");
+        addColumn(connection, "ALTER TABLE group_message ADD COLUMN piece_quotes TEXT NULL");
         List<String> blank = new ArrayList<>();
         try (Statement statement = connection.createStatement();
              ResultSet rs = statement.executeQuery(
@@ -608,7 +621,7 @@ public final class Database {
     private ChatRecord lastMessage(String username, String peer) throws SQLException {
         try (Connection connection = connect();
              PreparedStatement statement = connection.prepareStatement(
-                     "SELECT id, from_username, to_username, time_ms, kind, body, filename, file_length, file_status, read_flag "
+                     "SELECT id, from_username, to_username, time_ms, kind, body, filename, file_length, file_status, read_flag, quote_id, quote_name, quote_text, quote_gone, piece_quotes "
                              + "FROM message WHERE ((from_username = ? AND to_username = ?) OR (from_username = ? AND to_username = ?)) "
                              + "AND NOT EXISTS (SELECT 1 FROM message_hide h WHERE h.message_id = message.id AND h.username = ?) "
                              + "ORDER BY time_ms DESC, id DESC LIMIT 1")) {
@@ -665,7 +678,7 @@ public final class Database {
     public ChatRecord findMessage(String id) throws SQLException {
         try (Connection connection = connect();
              PreparedStatement statement = connection.prepareStatement(
-                     "SELECT id, from_username, to_username, time_ms, kind, body, filename, file_length, file_status, read_flag "
+                     "SELECT id, from_username, to_username, time_ms, kind, body, filename, file_length, file_status, read_flag, quote_id, quote_name, quote_text, quote_gone, piece_quotes "
                              + "FROM message WHERE id = ?")) {
             statement.setString(1, id);
             try (ResultSet rs = statement.executeQuery()) {
@@ -740,6 +753,78 @@ public final class Database {
         return "";
     }
 
+    public void fadeQuotes(String id, String left, String right) throws SQLException {
+        if (id == null || id.isEmpty()) {
+            return;
+        }
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "UPDATE message SET quote_gone = 1, quote_name = '', quote_text = '' "
+                             + "WHERE quote_id = ? AND ((from_username = ? AND to_username = ?) "
+                             + "OR (from_username = ? AND to_username = ?))")) {
+            statement.setString(1, id);
+            statement.setString(2, left);
+            statement.setString(3, right);
+            statement.setString(4, right);
+            statement.setString(5, left);
+            statement.executeUpdate();
+        }
+        fadePieceQuotes(id, left, right);
+    }
+
+    private void fadePieceQuotes(String id, String left, String right) throws SQLException {
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT id, piece_quotes FROM message WHERE piece_quotes LIKE ? "
+                             + "AND ((from_username = ? AND to_username = ?) OR (from_username = ? AND to_username = ?))")) {
+            statement.setString(1, "%" + id + "%");
+            statement.setString(2, left);
+            statement.setString(3, right);
+            statement.setString(4, right);
+            statement.setString(5, left);
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    String raw = rs.getString("piece_quotes");
+                    String next = PieceQuotes.markGone(raw, id);
+                    if (next.equals(raw == null ? "" : raw)) {
+                        continue;
+                    }
+                    try (PreparedStatement update = connection.prepareStatement(
+                            "UPDATE message SET piece_quotes = ? WHERE id = ?")) {
+                        update.setString(1, next.isEmpty() ? null : next);
+                        update.setString(2, rs.getString("id"));
+                        update.executeUpdate();
+                    }
+                }
+            }
+        }
+    }
+
+    private static void bindQuote(PreparedStatement statement, int start, Quote quote, String pieces) throws SQLException {
+        Quote value = quote == null ? Quote.NONE : quote;
+        if (!value.present()) {
+            statement.setNull(start, java.sql.Types.VARCHAR);
+            statement.setNull(start + 1, java.sql.Types.VARCHAR);
+            statement.setNull(start + 2, java.sql.Types.VARCHAR);
+            statement.setInt(start + 3, 0);
+        } else {
+            statement.setString(start, emptyToNull(value.id()));
+            statement.setString(start + 1, value.gone() ? "" : value.name());
+            statement.setString(start + 2, value.gone() ? "" : value.text());
+            statement.setInt(start + 3, value.gone() ? 1 : 0);
+        }
+        statement.setString(start + 4, emptyToNull(pieces));
+    }
+
+    private static Quote readQuote(ResultSet rs) throws SQLException {
+        String id = rs.getString("quote_id");
+        String name = rs.getString("quote_name");
+        String text = rs.getString("quote_text");
+        boolean gone = rs.getInt("quote_gone") == 1;
+        Quote quote = new Quote(id, name, text, gone);
+        return quote.present() ? quote : Quote.NONE;
+    }
+
     private static void addColumn(Connection connection, String sql) throws SQLException {
         try (Statement statement = connection.createStatement()) {
             statement.execute(sql);
@@ -782,7 +867,9 @@ public final class Database {
                 filename,
                 length,
                 status,
-                rs.getInt("read_flag") != 0);
+                rs.getInt("read_flag") != 0,
+                readQuote(rs),
+                rs.getString("piece_quotes"));
     }
 
     private static String emptyToNull(String value) {

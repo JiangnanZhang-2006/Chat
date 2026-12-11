@@ -3,6 +3,7 @@ package qq.client;
 import javafx.application.Platform;
 import qq.protocol.Avatar;
 import qq.protocol.Msg;
+import qq.protocol.Quote;
 import qq.protocol.Wire;
 
 import java.io.BufferedReader;
@@ -110,7 +111,11 @@ public final class ClientSession {
     }
 
     public void sendChat(String to, String text, String id) {
-        worker(() -> send(Msg.of("chat").put("to", to).put("text", text).put("id", id)));
+        sendChat(to, text, id, Quote.NONE, "");
+    }
+
+    public void sendChat(String to, String text, String id, Quote quote, String pieces) {
+        worker(() -> send(Msg.of("chat").put("to", to).put("text", text).put("id", id).putQuote(quote, pieces)));
     }
 
     public void unfriend(String username) {
@@ -134,6 +139,10 @@ public final class ClientSession {
     }
 
     public boolean offerFile(String to, File file, String id) {
+        return offerFile(to, file, id, Quote.NONE);
+    }
+
+    public boolean offerFile(String to, File file, String id, Quote quote) {
         String filename = FileNames.leaf(file.getName());
         if (filename.isEmpty()) {
             Platform.runLater(() -> listener.onFailed("文件名为空"));
@@ -146,7 +155,8 @@ public final class ClientSession {
                         .put("to", to)
                         .put("filename", filename)
                         .put("length", file.length())
-                        .put("id", id));
+                        .put("id", id)
+                        .putQuote(quote, ""));
             } catch (IOException ex) {
                 outgoing.remove(id, file);
                 if (!closed) {
@@ -158,6 +168,10 @@ public final class ClientSession {
     }
 
     public boolean offerGroupFile(String groupId, File file, String id) {
+        return offerGroupFile(groupId, file, id, Quote.NONE);
+    }
+
+    public boolean offerGroupFile(String groupId, File file, String id, Quote quote) {
         String filename = FileNames.leaf(file.getName());
         if (filename.isEmpty()) {
             Platform.runLater(() -> listener.onFailed("文件名为空"));
@@ -170,7 +184,8 @@ public final class ClientSession {
                         .put("groupId", groupId)
                         .put("filename", filename)
                         .put("length", file.length())
-                        .put("id", id));
+                        .put("id", id)
+                        .putQuote(quote, ""));
             } catch (IOException ex) {
                 outgoing.remove(id, file);
                 if (!closed) {
@@ -243,7 +258,15 @@ public final class ClientSession {
     }
 
     public void sendGroup(String groupId, String text, String id) {
-        worker(() -> send(Msg.of("group_text").put("groupId", groupId).put("text", text).put("id", id)));
+        sendGroup(groupId, text, id, Quote.NONE, "");
+    }
+
+    public void sendGroup(String groupId, String text, String id, Quote quote, String pieces) {
+        worker(() -> send(Msg.of("group_text")
+                .put("groupId", groupId)
+                .put("text", text)
+                .put("id", id)
+                .putQuote(quote, pieces)));
     }
 
     public void openGroup(String groupId) {
@@ -374,7 +397,8 @@ public final class ClientSession {
         if ("file_incoming".equals(type)) {
             String from = msg.str("from");
             Platform.runLater(() -> listener.onFileIncoming(
-                    msg.str("id"), from, msg.str("filename"), msg.lng("length"), msg.lng("time"), msg.bool("replay")));
+                    msg.str("id"), from, msg.str("filename"), msg.lng("length"), msg.lng("time"), msg.bool("replay"),
+                    msg.quote()));
             return;
         }
         if ("file_cancel".equals(type)) {
@@ -428,7 +452,8 @@ public final class ClientSession {
             case "refresh_result" -> deliverSnapshot(false, msg);
             case "history_result" -> listener.onHistory(msg.str("username"), msg.messages());
             case "chat_ack" -> listener.onChatAck(msg.str("id"), msg.lng("time"));
-            case "chat" -> listener.onIncomingText(msg.str("id"), msg.str("from"), msg.str("text"), msg.lng("time"));
+            case "chat" -> listener.onIncomingText(
+                    msg.str("id"), msg.str("from"), msg.str("text"), msg.lng("time"), msg.quote(), msg.str("pieceQuotes"));
             case "chat_fail" -> listener.onChatFail(msg.str("id"));
             case "read_receipt" -> listener.onRead(msg.ids());
             case "presence" -> listener.onPresence(msg.str("username"), msg.bool("online"));
@@ -451,6 +476,7 @@ public final class ClientSession {
             case "recall_result", "group_recall_result" -> listener.onRecallResult(
                     msg.str("id"), msg.bool("ok"), msg.str("message"), msg.lng("time"), msg.str("from"), msg.str("to"));
             case "recalled" -> listener.onRecalled(msg.str("id"), msg.str("from"), msg.lng("time"));
+            case "quote_gone" -> listener.onQuoteGone(msg.str("id"), msg.str("from"), msg.str("to"), msg.str("groupId"));
             case "file_status" -> listener.onFileStatus(msg.str("id"), msg.str("status"), msg.lng("time"));
             case "file_result" -> listener.onFileResult(msg.str("id"), msg.str("message"));
             case "group_file_states_result" -> listener.onFileStates(

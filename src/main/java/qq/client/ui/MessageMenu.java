@@ -20,11 +20,11 @@ import javafx.scene.layout.VBox;
 public final class MessageMenu {
     private static final double WIDTH = 160;
     private static final double ROW = 36;
-    private static final String[] BEFORE = {"引用"};
     private static final String[] AFTER = {"翻译"};
 
     private final VBox panel = new VBox();
     private final Button forwardButton;
+    private final Button quoteButton;
     private final Button deleteButton;
     private final Button recallButton;
     private final EventHandler<MouseEvent> outsidePress = this::onPress;
@@ -37,6 +37,8 @@ public final class MessageMenu {
     private Runnable deleteAction = () -> {
     };
     private Runnable recallAction = () -> {
+    };
+    private Runnable quoteAction = () -> {
     };
 
     public MessageMenu() {
@@ -59,6 +61,11 @@ public final class MessageMenu {
             hide();
             action.run();
         });
+        quoteButton = history ? null : actionItem("引用", () -> {
+            Runnable action = quoteAction;
+            hide();
+            action.run();
+        });
         panel.getStyleClass().add("message-menu");
         panel.setManaged(false);
         panel.setVisible(false);
@@ -70,9 +77,7 @@ public final class MessageMenu {
         panel.getChildren().add(copyItem());
         panel.getChildren().add(forwardButton);
         if (!history) {
-            for (String label : BEFORE) {
-                panel.getChildren().add(lockedItem(label));
-            }
+            panel.getChildren().add(quoteButton);
             panel.getChildren().add(deleteButton);
             panel.getChildren().add(recallButton);
         }
@@ -96,11 +101,16 @@ public final class MessageMenu {
     }
 
     public void show(Node anchor, double screenX, double screenY, String text, Runnable onMulti, Runnable onForward) {
-        show(anchor, screenX, screenY, text, onMulti, onForward, null, null);
+        show(anchor, screenX, screenY, text, onMulti, onForward, null, null, null);
     }
 
     public void show(Node anchor, double screenX, double screenY, String text, Runnable onMulti, Runnable onForward,
                      Runnable onDelete, Runnable onRecall) {
+        show(anchor, screenX, screenY, text, onMulti, onForward, onDelete, onRecall, null);
+    }
+
+    public void show(Node anchor, double screenX, double screenY, String text, Runnable onMulti, Runnable onForward,
+                     Runnable onDelete, Runnable onRecall, Runnable onQuote) {
         payload = text == null ? "" : text;
         multi = onMulti == null ? () -> {
         } : onMulti;
@@ -110,9 +120,14 @@ public final class MessageMenu {
         } : onDelete;
         recallAction = onRecall == null ? () -> {
         } : onRecall;
+        quoteAction = onQuote == null ? () -> {
+        } : onQuote;
         forwardButton.setDisable(onForward == null);
         deleteButton.setDisable(onDelete == null);
         recallButton.setDisable(onRecall == null);
+        if (quoteButton != null) {
+            quoteButton.setDisable(onQuote == null);
+        }
         Scene scene = anchor == null ? null : anchor.getScene();
         Parent root = scene == null ? null : scene.getRoot();
         if (!(root instanceof StackPane shell)) {

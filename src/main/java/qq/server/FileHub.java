@@ -1,6 +1,7 @@
 package qq.server;
 
 import qq.protocol.Msg;
+import qq.protocol.Quote;
 import qq.protocol.Wire;
 
 import java.io.IOException;
@@ -31,10 +32,15 @@ final class FileHub {
     }
 
     void offer(Session session, String to, String filename, long length, String messageId, long time, String groupId) {
+        offer(session, to, filename, length, messageId, time, groupId, Quote.NONE);
+    }
+
+    void offer(Session session, String to, String filename, long length, String messageId, long time, String groupId,
+               Quote quote) {
         String from = session.username();
         String name = baseName(filename);
         String room = groupId == null ? "" : groupId;
-        Invite invite = new Invite(name, length, messageId, time, from, room);
+        Invite invite = new Invite(name, length, messageId, time, from, room, quote);
         invites.put(new InviteKey(messageId, to), invite);
         if (!room.isEmpty()) {
             return;
@@ -246,7 +252,8 @@ final class FileHub {
                 .put("length", invite.length())
                 .put("id", invite.messageId())
                 .put("time", invite.time())
-                .put("replay", replay);
+                .put("replay", replay)
+                .putQuote(invite.quote(), "");
     }
 
     private static final class Invite {
@@ -256,15 +263,18 @@ final class FileHub {
         private final long time;
         private final String sender;
         private final String groupId;
+        private final Quote quote;
         private boolean prompted;
 
-        private Invite(String filename, long length, String messageId, long time, String sender, String groupId) {
+        private Invite(String filename, long length, String messageId, long time, String sender, String groupId,
+                       Quote quote) {
             this.filename = filename;
             this.length = length;
             this.messageId = messageId;
             this.time = time;
             this.sender = sender;
             this.groupId = groupId == null ? "" : groupId;
+            this.quote = quote == null ? Quote.NONE : quote;
         }
 
         private String filename() {
@@ -289,6 +299,10 @@ final class FileHub {
 
         private String groupId() {
             return groupId;
+        }
+
+        private Quote quote() {
+            return quote;
         }
 
         private synchronized boolean claimPrompt() {

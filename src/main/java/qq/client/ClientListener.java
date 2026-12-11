@@ -5,6 +5,7 @@ import qq.protocol.ChatRecord;
 import qq.protocol.GroupLine;
 import qq.protocol.GroupView;
 import qq.protocol.PersonView;
+import qq.protocol.Quote;
 import qq.protocol.SessionView;
 
 import java.util.List;
@@ -42,7 +43,7 @@ public interface ClientListener {
 
     void onChatFail(String id);
 
-    void onIncomingText(String id, String from, String text, long time);
+    void onIncomingText(String id, String from, String text, long time, Quote quote, String pieces);
 
     void onRead(List<String> ids);
 
@@ -72,9 +73,11 @@ public interface ClientListener {
 
     void onRecalled(String id, String from, long time);
 
+    void onQuoteGone(String id, String from, String to, String groupId);
+
     void onFileStatus(String id, String status, long time);
 
-    void onFileIncoming(String id, String from, String filename, long length, long time, boolean replay);
+    void onFileIncoming(String id, String from, String filename, long length, long time, boolean replay, Quote quote);
 
     void onFileCancel(String id);
 

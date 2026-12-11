@@ -33,6 +33,9 @@ import javafx.scene.text.Text;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import qq.protocol.Avatar;
+import qq.protocol.Outgoing;
+import qq.protocol.PieceQuotes;
+import qq.protocol.Quote;
 import qq.protocol.Transcript;
 
 import java.util.ArrayList;
@@ -60,9 +63,9 @@ public final class RecordWindow {
 
         void removeFriend(String username);
 
-        void forward(List<String> texts, Window owner, Runnable onDone);
+        void forward(List<Outgoing> texts, Window owner, Runnable onDone);
 
-        void openNested(Transcript transcript, Window owner);
+        void openNested(Transcript transcript, String pieceQuotes, Window owner);
     }
 
     private static final String PICK_EACH_ICON = "M4 16C4 9.5 9 6 16 6H19M14 2.2L20 6L14 9.8";
@@ -72,6 +75,7 @@ public final class RecordWindow {
 
     private final Stage stage = new Stage();
     private final Host host;
+    private final String quotes;
     private final List<Transcript.Piece> pieces;
     private final Set<String> senders = new HashSet<>();
     private final VBox messageBox = new VBox(12);
@@ -95,8 +99,9 @@ public final class RecordWindow {
     private double marqueeX;
     private double marqueeY;
 
-    public RecordWindow(Window owner, Transcript transcript, Host host) {
+    public RecordWindow(Window owner, Transcript transcript, String pieceQuotes, Host host) {
         this.host = host;
+        quotes = pieceQuotes == null ? "" : pieceQuotes;
         pieces = transcript == null ? List.of() : transcript.pieces();
         for (Transcript.Piece piece : pieces) {
             senders.add(piece.username());
@@ -211,25 +216,25 @@ public final class RecordWindow {
         VBox bubble = new VBox(8);
         bubble.getStyleClass().add(self ? "bubble-mine" : "bubble-other");
         bubble.setMaxWidth(280);
-        String copy = switch (piece.kind()) {
-            case FILE -> piece.filename();
-            case NESTED -> Transcript.outdent(piece.body());
-            case TEXT -> piece.body();
-        };
+        Quote quote = PieceQuotes.at(quotes, index);
         if (piece.kind() == Transcript.Kind.TEXT) {
             TextArea text = selectable(piece.body());
             bubble.getChildren().add(text);
-            arm(bubble, () -> selectedOr(text, piece.body()), index);
+            arm(bubble, () -> selectedOr(text, Quote.above(quote, piece.body())), index);
         } else if (piece.kind() == Transcript.Kind.FILE) {
             bubble.getChildren().add(fileCard(piece.filename()));
-            arm(bubble, () -> copy, index);
+            arm(bubble, () -> Quote.above(quote, piece.filename()), index);
         } else {
             bubble.getChildren().add(RecordCard.node(piece.nested(), () -> {
                 if (piece.nested() != null) {
-                    host.openNested(piece.nested(), stage);
+                    host.openNested(piece.nested(), PieceQuotes.inner(quotes, index), stage);
                 }
             }));
-            arm(bubble, () -> copy, index);
+            arm(bubble, () -> Quote.above(quote, Transcript.outdent(piece.body())), index);
+        }
+        Node strip = QuoteStrip.node(quote, null);
+        if (strip != null) {
+            bubble.getChildren().add(0, strip);
         }
         Label time = new Label(piece.timeText());
         time.getStyleClass().add("meta");
@@ -318,12 +323,14 @@ public final class RecordWindow {
     }
 
     private void forward(boolean merge) {
-        List<String> texts = merge ? List.of(mergeText()) : eachTexts();
-        List<String> live = new ArrayList<>();
-        for (String text : texts) {
+        List<Outgoing> live = new ArrayList<>();
+        if (merge) {
+            String text = mergeText();
             if (text != null && !text.isEmpty()) {
-                live.add(text);
+                live.add(new Outgoing(text, Quote.NONE, mergePieces()));
             }
+        } else {
+            live.addAll(eachOutgoing());
         }
         if (live.isEmpty()) {
             return;
@@ -331,8 +338,8 @@ public final class RecordWindow {
         host.forward(live, stage, this::exitPick);
     }
 
-    private List<String> eachTexts() {
-        List<String> texts = new ArrayList<>();
+    private List<Outgoing> eachOutgoing() {
+        List<Outgoing> texts = new ArrayList<>();
         for (int index = 0; index < pieces.size(); index++) {
             if (!picked.contains(index)) {
                 continue;
@@ -343,11 +350,30 @@ public final class RecordWindow {
                 case NESTED -> Transcript.outdent(piece.body());
                 case TEXT -> piece.body();
             };
-            if (text != null && !text.isEmpty()) {
-                texts.add(text);
+            if (text == null || text.isEmpty()) {
+                continue;
             }
+            String nested = PieceQuotes.inner(quotes, index);
+            texts.add(new Outgoing(text, PieceQuotes.at(quotes, index), nested));
         }
         return texts;
+    }
+
+    private String mergePieces() {
+        List<PieceQuotes.Entry> entries = new ArrayList<>();
+        int next = 0;
+        for (int index = 0; index < pieces.size(); index++) {
+            if (!picked.contains(index)) {
+                continue;
+            }
+            Quote quote = PieceQuotes.at(quotes, index);
+            String inner = PieceQuotes.inner(quotes, index);
+            if (quote.present() || (inner != null && !inner.isEmpty())) {
+                entries.add(new PieceQuotes.Entry(next, quote, inner));
+            }
+            next++;
+        }
+        return PieceQuotes.write(entries);
     }
 
     private String mergeText() {
@@ -370,11 +396,26 @@ public final class RecordWindow {
         return "[" + piece.timeText() + "]" + piece.username() + ":\n" + body;
     }
 
+    private String copyBlock(Transcript.Piece piece, int index) {
+        String body = switch (piece.kind()) {
+            case FILE -> Transcript.fileLine(piece.filename());
+            case NESTED -> piece.body();
+            case TEXT -> piece.body() == null ? "" : piece.body();
+        };
+        return "[" + piece.timeText() + "]" + piece.username() + ":\n" + Quote.above(PieceQuotes.at(quotes, index), body);
+    }
+
     private void copyPicked() {
         if (!picking || picked.isEmpty()) {
             return;
         }
-        String text = mergeText();
+        List<String> blocks = new ArrayList<>();
+        for (int index = 0; index < pieces.size(); index++) {
+            if (picked.contains(index)) {
+                blocks.add(copyBlock(pieces.get(index), index));
+            }
+        }
+        String text = String.join("\n\n", blocks);
         if (text.isEmpty()) {
             return;
         }

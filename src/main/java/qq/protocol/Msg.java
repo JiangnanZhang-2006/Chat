@@ -39,6 +39,21 @@ public final class Msg {
         return this;
     }
 
+    public Msg putQuote(Quote quote, String pieces) {
+        Quote value = quote == null ? Quote.NONE : quote;
+        node.put("quoteId", value.id());
+        node.put("quoteName", value.gone() ? "" : value.name());
+        node.put("quoteText", value.gone() ? "" : value.text());
+        node.put("quoteGone", value.gone() && value.present());
+        node.put("pieceQuotes", pieces == null ? "" : pieces);
+        return this;
+    }
+
+    public Quote quote() {
+        Quote value = new Quote(str("quoteId"), str("quoteName"), str("quoteText"), bool("quoteGone"));
+        return value.present() ? value : Quote.NONE;
+    }
+
     public Msg putFriends(List<PersonView> friends) {
         return putPeople("friends", friends);
     }
@@ -371,6 +386,7 @@ public final class Msg {
         item.put("fileStatus", line.fileStatus());
         item.put("pending", line.pending());
         item.put("waiting", line.waiting());
+        writeQuote(item, line.quote(), line.pieceQuotes());
     }
 
     private static GroupLine readLine(JsonNode item) {
@@ -389,7 +405,9 @@ public final class Msg {
                 number(item, "length"),
                 text(item, "fileStatus"),
                 (int) number(item, "pending"),
-                (int) number(item, "waiting"));
+                (int) number(item, "waiting"),
+                readQuote(item),
+                text(item, "pieceQuotes"));
     }
 
     private static void writeRecord(ObjectNode item, ChatRecord record) {
@@ -403,6 +421,7 @@ public final class Msg {
         item.put("length", record.length());
         item.put("fileStatus", record.fileStatus());
         item.put("read", record.read());
+        writeQuote(item, record.quote(), record.pieceQuotes());
     }
 
     private static ChatRecord readRecord(JsonNode item) {
@@ -419,7 +438,23 @@ public final class Msg {
                 text(item, "filename"),
                 number(item, "length"),
                 text(item, "fileStatus"),
-                flag(item, "read"));
+                flag(item, "read"),
+                readQuote(item),
+                text(item, "pieceQuotes"));
+    }
+
+    private static void writeQuote(ObjectNode item, Quote quote, String pieces) {
+        Quote value = quote == null ? Quote.NONE : quote;
+        item.put("quoteId", value.id());
+        item.put("quoteName", value.gone() ? "" : value.name());
+        item.put("quoteText", value.gone() ? "" : value.text());
+        item.put("quoteGone", value.gone() && value.present());
+        item.put("pieceQuotes", pieces == null ? "" : pieces);
+    }
+
+    private static Quote readQuote(JsonNode item) {
+        Quote value = new Quote(text(item, "quoteId"), text(item, "quoteName"), text(item, "quoteText"), flag(item, "quoteGone"));
+        return value.present() ? value : Quote.NONE;
     }
 
     private static String text(JsonNode item, String key) {
