@@ -24,7 +24,7 @@ java packaging/BuildInstaller.java
 在 macOS 从源码构建后启动服务端：
 
 ```sh
-java -Dqq.db.config=/path/to/db.properties -cp 'target/chat-1.0.0.jar:target/dependency/*' \
+java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.1.jar:target/dependency/*' \
   chat.server.ServerMain --tls /path/to/online.p12
 ```
 
@@ -35,5 +35,5 @@ java -Dqq.db.config=/path/to/db.properties -cp 'target/chat-1.0.0.jar:target/dep
 编译、测试和准备运行时依赖后，用以下命令打开客户端。Windows 上 classpath 分隔符为 `;`。
 
 ```sh
-java --enable-native-access=ALL-UNNAMED -cp 'target/chat-1.0.0.jar:target/dependency/*' chat.launch.DesktopMain
+java --enable-native-access=ALL-UNNAMED -cp 'target/chat-1.0.1.jar:target/dependency/*' chat.launch.DesktopMain
 ```

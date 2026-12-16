@@ -71,12 +71,40 @@ jobs:
             Get-Content -LiteralPath $log -Tail 70
             throw 'Installed application runtime not found'
           }
+          $launcher = Join-Path $app 'Chat.exe'
+          Add-Type -AssemblyName System.Drawing
+          $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($launcher)
+          if (-not $icon) { throw 'Installed launcher icon was not found' }
+          $bitmap = $icon.ToBitmap()
+          try {
+            $colors = [System.Collections.Generic.HashSet[string]]::new()
+            for ($x = 0; $x -lt $bitmap.Width; $x++) {
+              for ($y = 0; $y -lt $bitmap.Height; $y++) {
+                $pixel = $bitmap.GetPixel($x, $y)
+                [void]$colors.Add(('{0:X2}{1:X2}{2:X2}' -f $pixel.R, $pixel.G, $pixel.B))
+              }
+            }
+            foreach ($color in @('38205F', 'B59CFF', 'E3D5FF')) {
+              if (-not $colors.Contains($color)) { throw "The installed launcher icon is missing color $color" }
+            }
+          } finally {
+            $bitmap.Dispose()
+            $icon.Dispose()
+          }
+          $shell = New-Object -ComObject WScript.Shell
+          foreach ($container in @('DesktopDirectory', 'Programs')) {
+            $location = [Environment]::GetFolderPath($container)
+            $shortcut = Get-ChildItem -LiteralPath $location -Filter 'Chat.lnk' -Recurse |
+              Where-Object { $shell.CreateShortcut($_.FullName).TargetPath -eq $launcher } |
+              Select-Object -First 1
+            if (-not $shortcut) { throw "Chat shortcut was not installed in $container" }
+          }
           $classes = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'installer-check')
           $data = Join-Path $env:RUNNER_TEMP 'installer-check-data'
           $jars = Join-Path $app 'app/*'
           javac --release 21 -cp $jars -d $classes.FullName packaging/InstallerSmoke.java
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & (Join-Path $app 'runtime/bin/java.exe') "-Dqq.offline.directory=$data" -cp "$($classes.FullName);$jars" InstallerSmoke
+          & (Join-Path $app 'runtime/bin/java.exe') "-Dchat.offline.directory=$data" -cp "$($classes.FullName);$jars" InstallerSmoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:

@@ -9,7 +9,7 @@ import java.util.jar.JarFile;
 
 public class BuildInstaller {
     private static final String PRODUCT = "Chat";
-    private static final String APP_VERSION = "1.0.0";
+    private static final String APP_VERSION = "1.0.1";
     private static final String JAR = "chat-" + APP_VERSION + ".jar";
 
     public static void main(String[] args) throws Exception {
@@ -35,6 +35,7 @@ public class BuildInstaller {
         }
 
         Path target = Path.of("target").toAbsolutePath();
+        Path icon = Path.of("packaging", "icons", windows ? "Chat.ico" : "Chat.icns").toAbsolutePath();
         Path dependencies = target.resolve("dependency");
         Path staging = Files.createTempDirectory(target, "installer-input-");
         Path application = staging.resolve(JAR);
@@ -62,13 +63,14 @@ public class BuildInstaller {
             List<String> command = new ArrayList<>(List.of(tool("jpackage", windows),
                     "--type", appImage ? "app-image" : windows ? "msi" : "dmg",
                     "--name", PRODUCT, "--app-version", APP_VERSION, "--verbose",
+                    "--icon", icon.toString(),
                     "--input", staging.toString(), "--dest", output.toString(),
                     "--main-jar", JAR, "--main-class", "chat.launch.DesktopMain",
                     "--add-modules", "java.se,jdk.crypto.ec,jdk.unsupported,jdk.zipfs",
                     "--jlink-options", "--strip-debug --no-header-files --no-man-pages",
                     "--java-options", "--enable-native-access=ALL-UNNAMED"));
             if (!endpoint.isEmpty()) {
-                command.addAll(List.of("--java-options", "-Dqq.online.endpoint=" + endpoint));
+                command.addAll(List.of("--java-options", "-Dchat.online.endpoint=" + endpoint));
             }
             if (windows && !appImage) {
                 command.addAll(List.of("--win-per-user-install", "--win-menu", "--win-shortcut",
