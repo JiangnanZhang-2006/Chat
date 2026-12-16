@@ -4,11 +4,11 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>qq</groupId>
-    <artifactId>qq</artifactId>
+    <groupId>chat</groupId>
+    <artifactId>chat</artifactId>
     <version>1.0.0</version>
     <packaging>jar</packaging>
-    <name>qq</name>
+    <name>Chat</name>
 
     <properties>
         <maven.compiler.release>21</maven.compiler.release>

@@ -1,68 +1,68 @@
 .root,
 .theme-black {
-    -qq-bg: #000000;
-    -qq-bar: #000000;
-    -qq-text: #C8C8C8;
-    -qq-accent: #F2F2F2;
-    -qq-muted: #8F8F8F;
-    -qq-bubble-other: #141414;
-    -qq-bubble-mine: #1B1B1B;
-    -qq-selected: rgba(181, 156, 255, 0.14);
-    -qq-line: #1F1F1F;
-    -qq-online: #22C55E;
-    -qq-offline: #8F8F8F;
-    -qq-field: #141414;
-    -qq-field-border: #2E2E2E;
-    -qq-hover: #141414;
-    -qq-button: #1B1B1B;
-    -qq-button-hover: #2E2E2E;
-    -qq-file: #2E2E2E;
-    -qq-rail-selected: #B59CFF;
+    -chat-bg: #000000;
+    -chat-bar: #000000;
+    -chat-text: #C8C8C8;
+    -chat-accent: #F2F2F2;
+    -chat-muted: #8F8F8F;
+    -chat-bubble-other: #141414;
+    -chat-bubble-mine: #1B1B1B;
+    -chat-selected: rgba(181, 156, 255, 0.14);
+    -chat-line: #1F1F1F;
+    -chat-online: #22C55E;
+    -chat-offline: #8F8F8F;
+    -chat-field: #141414;
+    -chat-field-border: #2E2E2E;
+    -chat-hover: #141414;
+    -chat-button: #1B1B1B;
+    -chat-button-hover: #2E2E2E;
+    -chat-file: #2E2E2E;
+    -chat-rail-selected: #B59CFF;
 }
 
 .theme-light {
-    -qq-bg: #FFFFFF;
-    -qq-bar: #F8F8F8;
-    -qq-text: #3F3F46;
-    -qq-accent: #18181B;
-    -qq-muted: #71717A;
-    -qq-bubble-other: #EEEEEE;
-    -qq-bubble-mine: #E7E7EA;
-    -qq-selected: rgba(66, 42, 213, 0.14);
-    -qq-line: #E4E4E7;
-    -qq-online: #22C55E;
-    -qq-offline: #71717A;
-    -qq-field: #FFFFFF;
-    -qq-field-border: #E4E4E7;
-    -qq-hover: #EEEEEE;
-    -qq-button: #F8F8F8;
-    -qq-button-hover: #EEEEEE;
-    -qq-file: #E7E7EA;
-    -qq-rail-selected: #422AD5;
+    -chat-bg: #FFFFFF;
+    -chat-bar: #F8F8F8;
+    -chat-text: #3F3F46;
+    -chat-accent: #18181B;
+    -chat-muted: #71717A;
+    -chat-bubble-other: #EEEEEE;
+    -chat-bubble-mine: #E7E7EA;
+    -chat-selected: rgba(66, 42, 213, 0.14);
+    -chat-line: #E4E4E7;
+    -chat-online: #22C55E;
+    -chat-offline: #71717A;
+    -chat-field: #FFFFFF;
+    -chat-field-border: #E4E4E7;
+    -chat-hover: #EEEEEE;
+    -chat-button: #F8F8F8;
+    -chat-button-hover: #EEEEEE;
+    -chat-file: #E7E7EA;
+    -chat-rail-selected: #422AD5;
 }
 
 .root {
-    -fx-background-color: -qq-bg;
+    -fx-background-color: -chat-bg;
     -fx-font-family: "Instrument Sans", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
     -fx-font-size: 14px;
 }
 
 .root .label {
-    -fx-text-fill: -qq-text;
+    -fx-text-fill: -chat-text;
     -fx-font-size: 14px;
 }
 
 .root .button {
-    -fx-background-color: -qq-button;
-    -fx-text-fill: -qq-accent;
+    -fx-background-color: -chat-button;
+    -fx-text-fill: -chat-accent;
     -fx-background-radius: 6;
-    -fx-border-color: -qq-line;
+    -fx-border-color: -chat-line;
     -fx-border-radius: 6;
     -fx-cursor: hand;
 }
 
 .root .button:hover {
-    -fx-background-color: -qq-button-hover;
+    -fx-background-color: -chat-button-hover;
 }
 
 .theme-black .button.primary,
@@ -135,20 +135,20 @@
 .root .button.add-action,
 .root .button.add-action:hover {
     -fx-background-color: transparent;
-    -fx-text-fill: -qq-rail-selected;
+    -fx-text-fill: -chat-rail-selected;
     -fx-border-color: transparent;
     -fx-padding: 4 0 4 8;
 }
 
 .root .button.add-action:disabled,
 .root .button.add-action:disabled:hover {
-    -fx-text-fill: -qq-muted;
+    -fx-text-fill: -chat-muted;
     -fx-background-color: transparent;
     -fx-opacity: 1;
 }
 
 .add-hint {
-    -fx-text-fill: -qq-muted;
+    -fx-text-fill: -chat-muted;
     -fx-font-size: 14px;
     -fx-padding: 8 2 0 2;
 }
@@ -167,7 +167,7 @@
 
 .rail-icon {
     -fx-fill: transparent;
-    -fx-stroke: -qq-muted;
+    -fx-stroke: -chat-muted;
     -fx-stroke-width: 1.6;
     -fx-stroke-line-cap: round;
     -fx-stroke-line-join: round;
@@ -179,7 +179,7 @@
 }
 
 .root .rail-button.selected .rail-icon {
-    -fx-stroke: -qq-rail-selected;
+    -fx-stroke: -chat-rail-selected;
 }
 
 .root .session-row {
@@ -190,33 +190,33 @@
 }
 
 .root .session-row:hover {
-    -fx-background-color: -qq-hover;
+    -fx-background-color: -chat-hover;
 }
 
 .root .session-row.selected,
 .root .session-row.selected:hover {
-    -fx-background-color: -qq-selected;
+    -fx-background-color: -chat-selected;
 }
 
 .root .text-field,
 .root .text-area {
-    -fx-background-color: -qq-field;
-    -fx-text-fill: -qq-accent;
-    -fx-prompt-text-fill: -qq-muted;
+    -fx-background-color: -chat-field;
+    -fx-text-fill: -chat-accent;
+    -fx-prompt-text-fill: -chat-muted;
     -fx-background-radius: 6;
-    -fx-border-color: -qq-field-border;
+    -fx-border-color: -chat-field-border;
     -fx-border-radius: 6;
     -fx-font-size: 14px;
 }
 
 .root .text-area .content {
-    -fx-background-color: -qq-field;
+    -fx-background-color: -chat-field;
 }
 
 .compose-box {
-    -fx-background-color: -qq-field;
+    -fx-background-color: -chat-field;
     -fx-background-radius: 8;
-    -fx-border-color: -qq-field-border;
+    -fx-border-color: -chat-field-border;
     -fx-border-radius: 8;
     -fx-border-width: 1;
     -fx-padding: 8 10 8 10;
@@ -265,7 +265,7 @@
 
 .compose-tool .tool-icon {
     -fx-fill: transparent;
-    -fx-stroke: -qq-muted;
+    -fx-stroke: -chat-muted;
     -fx-stroke-width: 1.6;
     -fx-stroke-line-cap: round;
     -fx-stroke-line-join: round;
@@ -277,7 +277,7 @@
     -fx-background-color: transparent;
     -fx-background-insets: 0;
     -fx-border-color: transparent;
-    -fx-text-fill: -qq-muted;
+    -fx-text-fill: -chat-muted;
     -fx-font-size: 16px;
     -fx-padding: 2 4 2 4;
     -fx-border-width: 0;
@@ -287,8 +287,8 @@
 .root .button.send,
 .root .button.send:hover,
 .root .button.send:focused {
-    -fx-background-color: -qq-file;
-    -fx-text-fill: -qq-muted;
+    -fx-background-color: -chat-file;
+    -fx-text-fill: -chat-muted;
     -fx-border-color: transparent;
     -fx-background-radius: 6;
     -fx-padding: 6 16 6 16;
@@ -312,25 +312,25 @@
 }
 
 .column {
-    -fx-background-color: -qq-bg;
+    -fx-background-color: -chat-bg;
 }
 
 .rail {
-    -fx-background-color: -qq-bar;
+    -fx-background-color: -chat-bar;
     -fx-pref-width: 56;
     -fx-min-width: 56;
     -fx-max-width: 56;
 }
 
 .column-rule {
-    -fx-background-color: -qq-line;
+    -fx-background-color: -chat-line;
     -fx-pref-width: 1;
     -fx-min-width: 1;
     -fx-max-width: 1;
 }
 
 .list-split {
-    -fx-background-color: -qq-rail-selected;
+    -fx-background-color: -chat-rail-selected;
     -fx-min-height: 1;
     -fx-pref-height: 1;
     -fx-max-height: 1;
@@ -338,19 +338,19 @@
 }
 
 .user-bar {
-    -fx-background-color: -qq-bar;
-    -fx-border-color: -qq-line transparent transparent transparent;
+    -fx-background-color: -chat-bar;
+    -fx-border-color: -chat-line transparent transparent transparent;
     -fx-border-width: 1 0 0 0;
     -fx-cursor: hand;
 }
 
 .root .user-bar-name {
-    -fx-text-fill: -qq-accent;
+    -fx-text-fill: -chat-accent;
     -fx-font-size: 13px;
 }
 
 .root .user-gear {
-    -fx-text-fill: -qq-muted;
+    -fx-text-fill: -chat-muted;
     -fx-font-size: 16px;
     -fx-font-family: "Apple Symbols", "Segoe UI Symbol", "Noto Sans Symbols 2", "Noto Sans Symbols", sans-serif;
 }
@@ -367,7 +367,7 @@
 }
 
 .thread-header {
-    -fx-border-color: transparent transparent -qq-line transparent;
+    -fx-border-color: transparent transparent -chat-line transparent;
     -fx-border-width: 0 0 1 0;
 }
 
@@ -376,7 +376,7 @@
 .root .account-title,
 .root .account-name,
 .root .account-section {
-    -fx-text-fill: -qq-accent;
+    -fx-text-fill: -chat-accent;
 }
 
 .root .thread-title,
@@ -397,14 +397,14 @@
 .root .section,
 .root .empty-hint,
 .root .file-sub {
-    -fx-text-fill: -qq-muted;
+    -fx-text-fill: -chat-muted;
     -fx-font-size: 13px;
 }
 
 .root .row-time,
 .root .peer-name,
 .root .meta {
-    -fx-text-fill: -qq-muted;
+    -fx-text-fill: -chat-muted;
     -fx-font-size: 12px;
 }
 
@@ -433,17 +433,17 @@
 }
 
 .bubble-other {
-    -fx-background-color: -qq-bubble-other;
+    -fx-background-color: -chat-bubble-other;
 }
 
 .bubble-mine {
-    -fx-background-color: -qq-bubble-mine;
+    -fx-background-color: -chat-bubble-mine;
 }
 
 .root .bubble-mine .label,
 .root .file-name,
 .root .file-ext {
-    -fx-text-fill: -qq-accent;
+    -fx-text-fill: -chat-accent;
 }
 
 .root .text-area.bubble-text,
@@ -494,11 +494,11 @@
 }
 
 .root .text-area.bubble-text .text {
-    -fx-fill: -qq-text;
+    -fx-fill: -chat-text;
 }
 
 .root .bubble-mine .text-area.bubble-text .text {
-    -fx-fill: -qq-accent;
+    -fx-fill: -chat-accent;
 }
 
 .root .file-ext {
@@ -506,7 +506,7 @@
 }
 
 .file-art {
-    -fx-background-color: -qq-file;
+    -fx-background-color: -chat-file;
     -fx-background-radius: 8;
 }
 
@@ -514,15 +514,15 @@
     -fx-background-radius: 4;
     -fx-border-radius: 4;
     -fx-border-width: 1;
-    -fx-border-color: -qq-bg;
+    -fx-border-color: -chat-bg;
 }
 
 .presence.on {
-    -fx-background-color: -qq-online;
+    -fx-background-color: -chat-online;
 }
 
 .presence.off {
-    -fx-background-color: -qq-offline;
+    -fx-background-color: -chat-offline;
 }
 
 .thread-scroll,
@@ -598,14 +598,14 @@
 }
 
 .account-page {
-    -fx-background-color: -qq-bg;
+    -fx-background-color: -chat-bg;
     -fx-background-insets: 0;
     -fx-padding: 0;
     -fx-border-color: transparent;
 }
 
 .account-page > .viewport {
-    -fx-background-color: -qq-bg;
+    -fx-background-color: -chat-bg;
 }
 
 .theme-light.user-menu {
@@ -648,7 +648,7 @@
     -fx-background-radius: 0;
     -fx-border-color: transparent;
     -fx-border-width: 0;
-    -fx-text-fill: -qq-accent;
+    -fx-text-fill: -chat-accent;
     -fx-font-size: 14px;
     -fx-cursor: hand;
 }
@@ -656,7 +656,7 @@
 .user-menu-item:hover,
 .user-menu-item:focused {
     -fx-background-color: transparent;
-    -fx-text-fill: -qq-accent;
+    -fx-text-fill: -chat-accent;
 }
 
 .user-menu-themes {
@@ -664,10 +664,10 @@
 }
 
 .message-menu {
-    -fx-background-color: -qq-button;
+    -fx-background-color: -chat-button;
     -fx-background-radius: 12;
     -fx-background-insets: 0;
-    -fx-border-color: -qq-field-border;
+    -fx-border-color: -chat-field-border;
     -fx-border-radius: 12;
     -fx-border-width: 1;
     -fx-padding: 6 0 6 0;
@@ -683,7 +683,7 @@
     -fx-border-color: transparent;
     -fx-border-width: 0;
     -fx-border-radius: 0;
-    -fx-text-fill: -qq-accent;
+    -fx-text-fill: -chat-accent;
     -fx-font-size: 14px;
     -fx-padding: 0 14 0 14;
     -fx-alignment: center-left;
@@ -694,20 +694,20 @@
 
 .root .button.message-menu-copy:disabled,
 .root .button.message-menu-copy:disabled:hover {
-    -fx-text-fill: -qq-muted;
+    -fx-text-fill: -chat-muted;
     -fx-cursor: default;
     -fx-opacity: 1;
 }
 
 .quote-strip {
-    -fx-background-color: -qq-selected;
+    -fx-background-color: -chat-selected;
     -fx-background-radius: 6;
     -fx-padding: 4 8 4 8;
     -fx-alignment: center-left;
 }
 
 .root .label.quote-text {
-    -fx-text-fill: -qq-muted;
+    -fx-text-fill: -chat-muted;
     -fx-font-size: 12px;
 }
 
@@ -717,7 +717,7 @@
     -fx-background-color: transparent;
     -fx-background-insets: 0;
     -fx-border-color: transparent;
-    -fx-text-fill: -qq-muted;
+    -fx-text-fill: -chat-muted;
     -fx-font-size: 14px;
     -fx-padding: 0 4 0 4;
     -fx-cursor: hand;
@@ -726,7 +726,7 @@
 }
 
 .message-menu .label.message-menu-locked {
-    -fx-text-fill: -qq-muted;
+    -fx-text-fill: -chat-muted;
     -fx-font-size: 14px;
     -fx-padding: 0 14 0 14;
     -fx-alignment: center-left;
@@ -735,15 +735,15 @@
 .pick-mark {
     -fx-background-color: transparent;
     -fx-background-radius: 11;
-    -fx-border-color: -qq-rail-selected;
+    -fx-border-color: -chat-rail-selected;
     -fx-border-radius: 11;
     -fx-border-width: 1.5;
     -fx-alignment: center;
 }
 
 .pick-mark.checked {
-    -fx-background-color: -qq-rail-selected;
-    -fx-border-color: -qq-rail-selected;
+    -fx-background-color: -chat-rail-selected;
+    -fx-border-color: -chat-rail-selected;
 }
 
 .pick-tick {
@@ -761,7 +761,7 @@
 }
 
 .pick-row.picked {
-    -fx-background-color: -qq-selected;
+    -fx-background-color: -chat-selected;
     -fx-background-radius: 8;
     -fx-background-insets: -8 -8 0 0;
 }
@@ -801,7 +801,7 @@
     -fx-background-radius: 0;
     -fx-border-color: transparent;
     -fx-border-width: 0;
-    -fx-text-fill: -qq-accent;
+    -fx-text-fill: -chat-accent;
     -fx-font-size: 13px;
     -fx-padding: 4 2 4 2;
     -fx-alignment: center;
@@ -813,7 +813,7 @@
 
 .pick-icon {
     -fx-fill: transparent;
-    -fx-stroke: -qq-accent;
+    -fx-stroke: -chat-accent;
     -fx-stroke-width: 1.6;
     -fx-stroke-line-cap: round;
     -fx-stroke-line-join: round;
@@ -825,14 +825,14 @@
 .root .button.pick-action:disabled,
 .root .button.pick-action:disabled:hover,
 .root .button.pick-action:disabled:focused {
-    -fx-text-fill: -qq-muted;
+    -fx-text-fill: -chat-muted;
     -fx-opacity: 1;
     -fx-cursor: default;
 }
 
 .pick-action.locked .pick-icon,
 .pick-action:disabled .pick-icon {
-    -fx-stroke: -qq-muted;
+    -fx-stroke: -chat-muted;
 }
 
 .root .button.pick-close,
@@ -865,7 +865,7 @@
     -fx-background-radius: 8;
     -fx-border-radius: 8;
     -fx-border-width: 1;
-    -fx-border-color: -qq-muted;
+    -fx-border-color: -chat-muted;
     -fx-cursor: hand;
 }
 
@@ -878,15 +878,15 @@
 }
 
 .theme-swatch.picked {
-    -fx-border-color: -qq-accent;
+    -fx-border-color: -chat-accent;
     -fx-border-width: 2;
 }
 
 .root .button.group-start,
 .root .button.group-start:hover {
     -fx-background-color: transparent;
-    -fx-text-fill: -qq-text;
-    -fx-border-color: -qq-line;
+    -fx-text-fill: -chat-text;
+    -fx-border-color: -chat-line;
     -fx-background-radius: 8;
     -fx-border-radius: 8;
     -fx-pref-height: 36;
@@ -896,32 +896,32 @@
 .root .button.read-link:hover {
     -fx-background-color: transparent;
     -fx-border-color: transparent;
-    -fx-text-fill: -qq-muted;
+    -fx-text-fill: -chat-muted;
     -fx-padding: 0 0 0 0;
     -fx-font-size: 12px;
 }
 
 .system-line {
-    -fx-text-fill: -qq-muted;
+    -fx-text-fill: -chat-muted;
     -fx-font-size: 12px;
     -fx-alignment: center;
     -fx-padding: 4 0 4 0;
 }
 
 .ended-rule {
-    -fx-background-color: -qq-muted;
+    -fx-background-color: -chat-muted;
     -fx-min-width: 0;
 }
 
 .member-panel {
-    -fx-background-color: -qq-bar;
-    -fx-border-color: transparent transparent transparent -qq-line;
+    -fx-background-color: -chat-bar;
+    -fx-border-color: transparent transparent transparent -chat-line;
     -fx-border-width: 0 0 0 1;
 }
 
 .root .thread-header .button.selected {
-    -fx-text-fill: -qq-rail-selected;
-    -fx-border-color: -qq-rail-selected;
+    -fx-text-fill: -chat-rail-selected;
+    -fx-border-color: -chat-rail-selected;
 }
 
 .member-panel .label.member-person,
@@ -939,7 +939,7 @@
     -fx-max-height: 16px;
     -fx-background-insets: 0;
     -fx-background-radius: 3;
-    -fx-border-color: -qq-field-border;
+    -fx-border-color: -chat-field-border;
     -fx-border-width: 1;
     -fx-border-insets: 0;
     -fx-border-radius: 3;
@@ -952,7 +952,7 @@
 .member-panel .label.member-caption,
 .member-panel .label.member-edit-icon {
     -fx-font-size: 12px;
-    -fx-text-fill: -qq-muted;
+    -fx-text-fill: -chat-muted;
 }
 
 .member-panel .label.member-caption {
@@ -965,15 +965,15 @@
     -fx-min-height: 33px;
     -fx-pref-height: 33px;
     -fx-max-height: 33px;
-    -fx-border-color: transparent transparent -qq-line transparent;
+    -fx-border-color: transparent transparent -chat-line transparent;
     -fx-border-width: 0 0 1 0;
 }
 
 .root .button.member-tool,
 .root .button.member-tool:hover {
     -fx-background-color: transparent;
-    -fx-text-fill: -qq-muted;
-    -fx-border-color: -qq-muted;
+    -fx-text-fill: -chat-muted;
+    -fx-border-color: -chat-muted;
     -fx-border-style: dashed;
     -fx-background-radius: 22;
     -fx-border-radius: 22;
@@ -991,17 +991,17 @@
 
 .root .button.member-tool.selected,
 .root .button.member-tool.selected:hover {
-    -fx-text-fill: -qq-rail-selected;
-    -fx-border-color: -qq-rail-selected;
+    -fx-text-fill: -chat-rail-selected;
+    -fx-border-color: -chat-rail-selected;
 }
 
 .member-tool .member-tool-mark {
-    -fx-background-color: -qq-muted;
+    -fx-background-color: -chat-muted;
     -fx-background-radius: 0;
 }
 
 .root .button.member-tool.selected .member-tool-mark {
-    -fx-background-color: -qq-rail-selected;
+    -fx-background-color: -chat-rail-selected;
 }
 
 .root .button.member-minus,
@@ -1023,9 +1023,9 @@
 
 .root .button.member-menu,
 .root .button.member-menu:hover {
-    -fx-background-color: -qq-button;
-    -fx-text-fill: -qq-text;
-    -fx-border-color: -qq-line;
+    -fx-background-color: -chat-button;
+    -fx-text-fill: -chat-text;
+    -fx-border-color: -chat-line;
     -fx-font-size: 12px;
     -fx-padding: 4 8 4 8;
 }
@@ -1039,15 +1039,15 @@
 
 .root .button.confirm-action,
 .root .button.confirm-action:hover {
-    -fx-background-color: -qq-button;
+    -fx-background-color: -chat-button;
     -fx-background-radius: 6;
-    -fx-border-color: -qq-line;
+    -fx-border-color: -chat-line;
     -fx-border-radius: 6;
     -fx-text-fill: #FA5151;
 }
 
 .root .button.confirm-action:hover {
-    -fx-background-color: -qq-button-hover;
+    -fx-background-color: -chat-button-hover;
 }
 
 .root .button.member-ended,
@@ -1055,19 +1055,19 @@
 .root .button.member-ended:disabled {
     -fx-background-color: transparent;
     -fx-border-color: transparent;
-    -fx-text-fill: -qq-muted;
+    -fx-text-fill: -chat-muted;
     -fx-opacity: 1;
 }
 
 .root .bubble-mine .label.record-title,
 .root .bubble-other .label.record-title {
-    -fx-text-fill: -qq-accent;
+    -fx-text-fill: -chat-accent;
     -fx-font-size: 14px;
 }
 
 .root .bubble-mine .label.record-line,
 .root .bubble-other .label.record-line {
-    -fx-text-fill: -qq-muted;
+    -fx-text-fill: -chat-muted;
     -fx-font-size: 12px;
 }
 
@@ -1081,9 +1081,9 @@
 }
 
 .profile-card {
-    -fx-background-color: -qq-bg;
+    -fx-background-color: -chat-bg;
     -fx-background-radius: 12;
-    -fx-border-color: -qq-line;
+    -fx-border-color: -chat-line;
     -fx-border-radius: 12;
     -fx-border-width: 1;
     -fx-alignment: center;
@@ -1095,16 +1095,16 @@
 }
 
 .root .label.contact-name {
-    -fx-text-fill: -qq-accent;
+    -fx-text-fill: -chat-accent;
     -fx-font-size: 20px;
 }
 
 .root .check-box {
-    -fx-text-fill: -qq-accent;
+    -fx-text-fill: -chat-accent;
 }
 
 .root .check-box .text {
-    -fx-fill: -qq-accent;
+    -fx-fill: -chat-accent;
 }
 
 .root .button.forward-row,
@@ -1120,17 +1120,17 @@
 }
 
 .root .button.forward-row:hover {
-    -fx-background-color: -qq-hover;
+    -fx-background-color: -chat-hover;
 }
 
 .root .button.forward-row.selected,
 .root .button.forward-row.selected:hover,
 .root .button.forward-row.selected:focused {
-    -fx-background-color: -qq-selected;
+    -fx-background-color: -chat-selected;
 }
 
 .root .label.forward-kind {
-    -fx-text-fill: -qq-muted;
+    -fx-text-fill: -chat-muted;
     -fx-font-size: 12px;
 }
 

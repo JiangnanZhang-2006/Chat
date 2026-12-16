@@ -1,7 +1,7 @@
-import qq.client.Endpoint;
-import qq.client.OfflineService;
-import qq.protocol.Msg;
-import qq.protocol.Wire;
+import chat.client.Endpoint;
+import chat.client.OfflineService;
+import chat.protocol.Msg;
+import chat.protocol.Wire;
 
 import java.util.Arrays;
 
@@ -30,7 +30,7 @@ public class InstallerSmoke {
         } finally {
             ProcessHandle.current().children()
                     .filter(child -> child.info().arguments().stream()
-                            .flatMap(Arrays::stream).anyMatch("qq.server.LocalServer"::equals))
+                            .flatMap(Arrays::stream).anyMatch("chat.server.LocalServer"::equals))
                     .forEach(ProcessHandle::destroy);
         }
     }

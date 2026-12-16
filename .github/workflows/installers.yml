@@ -2,7 +2,7 @@ name: Trial installers
 
 on:
   push:
-    branches: ['codex/chat-installers']
+    branches: ['codex/chat-installers', 'codex/chat-auth-redesign']
   workflow_dispatch:
 
 permissions:
@@ -15,10 +15,10 @@ jobs:
       matrix:
         include:
           - runner: windows-2022
-            artifact: CourseChat-windows-x64
+            artifact: Chat-windows-x64
             extension: msi
           - runner: macos-15
-            artifact: CourseChat-macos-arm64
+            artifact: Chat-macos-arm64
             extension: dmg
     runs-on: ${{ matrix.runner }}
     env:
@@ -56,16 +56,15 @@ jobs:
         shell: pwsh
         run: |
           $msi = Get-ChildItem target/installers/*.msi | Select-Object -First 1
-          $log = Join-Path $env:RUNNER_TEMP 'coursechat-install.log'
+          $log = Join-Path $env:RUNNER_TEMP 'chat-install.log'
           $install = Start-Process msiexec.exe -Wait -PassThru -ArgumentList ('/i "{0}" /qn /norestart /l*v "{1}"' -f $msi.FullName, $log)
           if ($install.ExitCode -ne 0) {
             Get-Content -LiteralPath $log -Tail 70
             throw "MSI install failed with status $($install.ExitCode)"
           }
           $roots = @(
-            (Join-Path $env:LOCALAPPDATA 'CourseChat'),
-            (Join-Path $env:LOCALAPPDATA 'Programs/CourseChat'),
-            (Join-Path $env:ProgramFiles 'CourseChat')
+            (Join-Path $env:LOCALAPPDATA 'Programs/Chat'),
+            (Join-Path $env:ProgramFiles 'Chat')
           )
           $app = $roots | Where-Object { Test-Path (Join-Path $_ 'runtime/bin/java.exe') } | Select-Object -First 1
           if (-not $app) {

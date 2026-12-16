@@ -1,0 +1,218 @@
+.auth-screen {
+    -auth-canvas: #110F17;
+    -auth-surface: #1B1823;
+    -auth-edge: #332C42;
+    -auth-input: #15121C;
+    -auth-caption: #B2AABD;
+    -auth-error: #FFABB8;
+    -auth-local: #F1BE78;
+    -auth-online: #75DBAB;
+    -fx-background-color: -auth-canvas;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.auth-screen.theme-light {
+    -auth-canvas: #F5F3FA;
+    -auth-surface: #FFFFFF;
+    -auth-edge: #DED8EA;
+    -auth-input: #FBFAFD;
+    -auth-caption: #655E72;
+    -auth-error: #A21A40;
+    -auth-local: #8B520C;
+    -auth-online: #186850;
+}
+
+.auth-screen .auth-scroll,
+.auth-screen .auth-scroll > .viewport,
+.auth-screen .auth-center,
+.auth-screen .auth-scroll > .corner {
+    -fx-background-color: -auth-canvas;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.auth-screen .auth-center {
+    -fx-padding: 28 24;
+}
+
+.auth-screen .auth-content {
+    -fx-fill-width: true;
+}
+
+.auth-screen .auth-theme-toggle {
+    -fx-pref-width: 34;
+    -fx-pref-height: 34;
+    -fx-padding: 0;
+    -fx-background-color: -auth-surface;
+    -fx-background-radius: 100;
+    -fx-border-color: -auth-edge;
+    -fx-border-radius: 100;
+}
+
+.auth-screen .auth-theme-toggle:hover,
+.auth-screen .auth-theme-toggle:focused {
+    -fx-border-color: -chat-rail-selected;
+}
+
+.auth-screen .auth-theme-ray {
+    -fx-fill: transparent;
+    -fx-stroke: -auth-caption;
+    -fx-stroke-width: 1.45;
+    -fx-stroke-line-cap: round;
+}
+
+.auth-screen .auth-theme-crescent {
+    -fx-fill: -auth-caption;
+}
+
+.auth-screen .auth-brand {
+    -fx-font-size: 30px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -chat-accent;
+}
+
+.auth-screen .auth-status {
+    -fx-padding: 5 11;
+    -fx-background-color: -auth-surface;
+    -fx-background-radius: 100;
+    -fx-border-color: -auth-edge;
+    -fx-border-radius: 100;
+}
+
+.auth-screen .auth-state {
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -auth-caption;
+}
+
+.auth-screen .auth-signal {
+    -fx-min-width: 7;
+    -fx-pref-width: 7;
+    -fx-max-width: 7;
+    -fx-min-height: 7;
+    -fx-pref-height: 7;
+    -fx-max-height: 7;
+    -fx-background-radius: 100;
+    -fx-background-color: -chat-rail-selected;
+}
+
+.auth-screen .auth-signal.online { -fx-background-color: -auth-online; }
+.auth-screen .auth-signal.local { -fx-background-color: -auth-local; }
+.auth-screen .auth-signal.unavailable { -fx-background-color: -auth-error; }
+
+.auth-screen .auth-card,
+.auth-screen .auth-settings {
+    -fx-background-color: -auth-surface;
+    -fx-background-radius: 19;
+    -fx-border-color: -auth-edge;
+    -fx-border-radius: 19;
+}
+
+.auth-screen .auth-card { -fx-padding: 20 26 16; }
+.auth-screen .auth-settings { -fx-padding: 14 17; }
+
+.auth-screen .auth-heading {
+    -fx-font-size: 20px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -chat-accent;
+}
+
+.auth-screen .auth-label {
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -chat-accent;
+}
+
+.auth-screen .auth-input {
+    -fx-pref-height: 42;
+    -fx-padding: 0 12;
+    -fx-background-color: -auth-input;
+    -fx-background-radius: 9;
+    -fx-border-color: -auth-edge;
+    -fx-border-radius: 9;
+}
+
+.auth-screen .auth-input:focused {
+    -fx-border-color: -chat-rail-selected;
+}
+
+.auth-screen .auth-submit {
+    -fx-pref-height: 43;
+    -fx-background-radius: 9;
+    -fx-border-radius: 9;
+    -fx-font-weight: bold;
+}
+
+.auth-screen .auth-submit:hover { -fx-opacity: 0.91; }
+.auth-screen .auth-submit:disabled { -fx-opacity: 0.55; }
+
+.auth-screen .auth-link {
+    -fx-padding: 5 3;
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-text-fill: -chat-rail-selected;
+    -fx-font-size: 13px;
+}
+
+.auth-screen .auth-link:hover {
+    -fx-background-color: transparent;
+    -fx-underline: true;
+}
+
+.auth-screen .auth-secondary {
+    -fx-padding: 6 11;
+    -fx-background-color: -auth-input;
+    -fx-border-color: -auth-edge;
+    -fx-font-size: 13px;
+}
+
+.auth-screen .auth-link:focused,
+.auth-screen .auth-submit:focused,
+.auth-screen .auth-secondary:focused {
+    -fx-border-color: -chat-rail-selected;
+}
+
+.auth-screen .auth-submit:focused {
+    -fx-background-insets: 2;
+    -fx-border-width: 1.5;
+}
+
+.auth-screen .auth-notice {
+    -fx-font-size: 12px;
+    -fx-text-fill: -auth-caption;
+}
+
+.auth-screen #auth-connection-notice {
+    -fx-alignment: center;
+    -fx-text-alignment: center;
+}
+
+.auth-screen .auth-notice.auth-error { -fx-text-fill: -auth-error; }
+
+.auth-screen.auth-settings-open .auth-center { -fx-padding: 12 24; }
+.auth-screen.auth-settings-open .auth-content { -fx-spacing: 10; }
+.auth-screen.auth-settings-open .auth-card { -fx-padding: 16 26 12; }
+.auth-screen.auth-settings-open .auth-settings { -fx-padding: 11 17; }
+
+.auth-screen .auth-scroll > .scroll-bar:vertical {
+    -fx-pref-width: 9;
+    -fx-background-color: -auth-canvas;
+}
+
+.auth-screen .auth-scroll > .scroll-bar:vertical .track { -fx-background-color: transparent; }
+
+.auth-screen .auth-scroll > .scroll-bar:vertical .thumb {
+    -fx-background-color: -auth-edge;
+    -fx-background-insets: 2;
+    -fx-background-radius: 10;
+}
+
+.auth-screen .auth-scroll > .scroll-bar:vertical .increment-button,
+.auth-screen .auth-scroll > .scroll-bar:vertical .decrement-button { -fx-padding: 0; }
+
+.auth-screen .auth-scroll > .scroll-bar:vertical .increment-arrow,
+.auth-screen .auth-scroll > .scroll-bar:vertical .decrement-arrow {
+    -fx-shape: "";
+    -fx-padding: 0;
+}

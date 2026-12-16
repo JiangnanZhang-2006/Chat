@@ -8,9 +8,9 @@ import java.util.Locale;
 import java.util.jar.JarFile;
 
 public class BuildInstaller {
-    private static final String PRODUCT = "CourseChat";
+    private static final String PRODUCT = "Chat";
     private static final String APP_VERSION = "1.0.0";
-    private static final String JAR = "qq-" + APP_VERSION + ".jar";
+    private static final String JAR = "chat-" + APP_VERSION + ".jar";
 
     public static void main(String[] args) throws Exception {
         if (args.length > 1 || args.length == 1 && !"--app-image".equals(args[0])) {
@@ -63,7 +63,7 @@ public class BuildInstaller {
                     "--type", appImage ? "app-image" : windows ? "msi" : "dmg",
                     "--name", PRODUCT, "--app-version", APP_VERSION,
                     "--input", staging.toString(), "--dest", output.toString(),
-                    "--main-jar", JAR, "--main-class", "qq.launch.DesktopMain",
+                    "--main-jar", JAR, "--main-class", "chat.launch.DesktopMain",
                     "--add-modules", "java.se,jdk.crypto.ec,jdk.unsupported,jdk.zipfs",
                     "--jlink-options", "--strip-debug --no-header-files --no-man-pages",
                     "--java-options", "--enable-native-access=ALL-UNNAMED"));
@@ -72,10 +72,11 @@ public class BuildInstaller {
             }
             if (windows && !appImage) {
                 command.addAll(List.of("--win-per-user-install", "--win-menu", "--win-shortcut",
-                        "--win-upgrade-uuid", "22714405-c076-4a22-a516-7120ef449772"));
+                        "--install-dir", "Programs\\Chat",
+                        "--win-upgrade-uuid", "00cedb18-d723-48d9-a1c0-ef70a902bc73"));
             }
             if (!windows) {
-                command.addAll(List.of("--mac-package-identifier", "org.coursechat.desktop"));
+                command.addAll(List.of("--mac-package-identifier", "io.github.jiangnanzhang.chat"));
             }
             run(command);
         } finally {
