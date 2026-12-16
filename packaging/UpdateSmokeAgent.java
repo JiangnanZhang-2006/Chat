@@ -7,10 +7,50 @@ import javafx.stage.WindowEvent;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.prefs.AbstractPreferences;
+import java.util.prefs.Preferences;
+import java.util.prefs.PreferencesFactory;
 
 public final class UpdateSmokeAgent {
+    public static final class TestPreferences implements PreferencesFactory {
+        private final Preferences root = new Node(null, "");
+
+        @Override
+        public Preferences systemRoot() {
+            return root;
+        }
+
+        @Override
+        public Preferences userRoot() {
+            return root;
+        }
+    }
+
+    private static final class Node extends AbstractPreferences {
+        private final Map<String, String> values = new HashMap<>();
+        private final Map<String, Node> children = new HashMap<>();
+
+        Node(Node parent, String name) {
+            super(parent, name);
+        }
+
+        @Override protected void putSpi(String key, String value) { values.put(key, value); }
+        @Override protected String getSpi(String key) { return values.get(key); }
+        @Override protected void removeSpi(String key) { values.remove(key); }
+        @Override protected void removeNodeSpi() { ((Node) parent()).children.remove(name()); }
+        @Override protected String[] keysSpi() { return values.keySet().toArray(String[]::new); }
+        @Override protected String[] childrenNamesSpi() { return children.keySet().toArray(String[]::new); }
+        @Override protected AbstractPreferences childSpi(String name) {
+            return children.computeIfAbsent(name, child -> new Node(this, child));
+        }
+        @Override protected void syncSpi() {}
+        @Override protected void flushSpi() {}
+    }
+
     public static void premain(String ignored) {
         if (System.getProperty("sun.java.command", "").startsWith("chat.server.LocalServer")) {
             return;

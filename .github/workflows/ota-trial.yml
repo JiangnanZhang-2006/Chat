@@ -92,7 +92,7 @@ jobs:
           $manifest = Join-Path $trial 'agent.mf'
           Set-Content $manifest 'Premain-Class: UpdateSmokeAgent'
           $agent = Join-Path $trial 'agent.jar'
-          jar --create --file $agent --manifest $manifest -C $classes.FullName UpdateSmokeAgent.class
+          jar --create --file $agent --manifest $manifest -C $classes.FullName .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           java -cp $classpath UpdateSmoke $env:CHAT_TRIAL_LAUNCHER $trial (Join-Path $trial 'feed') $agent
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

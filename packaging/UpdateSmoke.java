@@ -159,6 +159,7 @@ public final class UpdateSmoke {
                 .redirectOutput(trial.resolve("chat-" + role + ".log").toFile());
         process.environment().put("JAVA_TOOL_OPTIONS", String.join(" ",
                 quote("-javaagent:" + agent), quote("-Dchat.ota.smoke=" + trial), "-Dchat.ota.role=" + role,
+                "-Djava.util.prefs.PreferencesFactory=UpdateSmokeAgent$TestPreferences",
                 quote("-Dchat.offline.directory=" + offline), "-Dchat.online.endpoint=127.0.0.1:1",
                 "-Dchat.update.repository=https://127.0.0.1:" + port,
                 quote("-Djavax.net.ssl.trustStore=" + store), "-Djavax.net.ssl.trustStorePassword=trial-only"));
