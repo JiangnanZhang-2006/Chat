@@ -12,6 +12,8 @@ macOS 上，Chat 在后台时点击图标会切回原窗口，已在前台时再
 
 从支持 OTA 的安装包启动后，Chat 会在后台检查正式版。发现新版时，可以选择「更新并重启」或「稍后」。下载期间可以继续聊天，安装前需要关闭其他 Chat 窗口。安装保留离线数据，完成后会打开一个新的登录窗口。macOS 上请先把 Chat 拖到「应用程序」或其他可写位置再运行。
 
+登录后，也可以在左下角账号菜单选择「检查更新」。
+
 更新默认先访问 GitHub Releases，再尝试 `gh-proxy.com`、`gh.monlor.com`、`gh.996986.xyz`、`ghfast.top`。可用环境变量 `CHAT_UPDATE_MIRRORS` 按逗号分隔配置备用 HTTPS 站点，设为空字符串时只走直连。所有源都使用同一签名清单，安装前会验证 Ed25519 签名及安装包大小和 SHA-256。
 
 ## 构建试装包
@@ -30,10 +32,10 @@ OTA 试装工作流生成两个版本，使用一次性密钥和本地 HTTPS 源
 发布时，将版本写入 `pom.xml` 并创建对应的 Git 标签和 GitHub Release 草稿。在该标签上手动运行 Desktop installers 工作流，构建、测试并将两个安装包附加到草稿。核对 `Chat-release-digests` 中的大小和 SHA-256 与 GitHub 草稿附件一致，再在本地签署清单。
 
 ```sh
-java packaging/SignUpdate.java sign-digests 1.0.6 /path/to/release-digests.txt /path/to/chat-update.txt /path/to/keys/private.txt
+java packaging/SignUpdate.java sign-digests 1.0.7 /path/to/release-digests.txt /path/to/chat-update.txt /path/to/keys/private.txt
 ```
 
-将 `chat-update.txt` 上传到同一个草稿，再发布为最新正式版。现有 1.0.3 或用一次性密钥构建的 OTA 试装版需手动安装一次 1.0.6。
+将 `chat-update.txt` 上传到同一个草稿，再发布为最新正式版。Chat 1.0.6 起支持正式 OTA。现有 1.0.3 或用一次性密钥构建的 OTA 试装版需手动安装一次正式版。
 
 ## 运行在线服务端
 
@@ -42,7 +44,7 @@ java packaging/SignUpdate.java sign-digests 1.0.6 /path/to/release-digests.txt /
 在 macOS 从源码构建后启动服务端：
 
 ```sh
-java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.6.jar:target/dependency/*' \
+java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.7.jar:target/dependency/*' \
   chat.server.ServerMain --tls /path/to/online.p12
 ```
 
@@ -53,5 +55,5 @@ java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.6.jar:target/d
 编译、测试和准备运行时依赖后，用以下命令打开客户端。Windows 上 classpath 分隔符为 `;`。
 
 ```sh
-java --enable-native-access=ALL-UNNAMED -cp 'target/chat-1.0.6.jar:target/dependency/*' chat.launch.DesktopMain
+java --enable-native-access=ALL-UNNAMED -cp 'target/chat-1.0.7.jar:target/dependency/*' chat.launch.DesktopMain
 ```

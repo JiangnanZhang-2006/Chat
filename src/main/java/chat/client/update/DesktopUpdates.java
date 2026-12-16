@@ -19,6 +19,10 @@ public final class DesktopUpdates {
     private static UpdateInstallation installation;
     private static boolean windows;
     private static boolean installing;
+    private static State state = State.IDLE;
+    private static Alert manualCheck;
+
+    private enum State { IDLE, CHECKING, UPDATING }
 
     private DesktopUpdates() {
     }
@@ -53,40 +57,88 @@ public final class DesktopUpdates {
     }
 
     public static void check() {
-        String publicKey = System.getProperty("chat.update.key", "");
-        if (installation == null || publicKey.isBlank()) {
+        check(true);
+    }
+
+    public static void checkManually(Window owner) {
+        if (installation == null || System.getProperty("chat.update.key", "").isBlank()) {
+            notice(owner, "当前运行方式不支持应用内更新。");
             return;
         }
+        if (state == State.UPDATING) {
+            notice(owner, "已有更新正在处理。");
+            return;
+        }
+        if (manualCheck != null && manualCheck.isShowing()) {
+            manualCheck.getDialogPane().getScene().getWindow().requestFocus();
+            return;
+        }
+        manualCheck = dialog(owner, "正在检查更新…", ButtonType.CLOSE);
+        manualCheck.setGraphic(new ProgressIndicator());
+        manualCheck.show();
+        check(false);
+    }
+
+    private static void check(boolean startup) {
+        String publicKey = System.getProperty("chat.update.key", "");
+        if (state != State.IDLE || installation == null || publicKey.isBlank()) {
+            return;
+        }
+        state = State.CHECKING;
         Thread.startVirtualThread(() -> {
             try {
-                String result = installation.previousResult();
+                String result = startup ? installation.previousResult() : "";
                 if (!result.isEmpty()) {
-                    if ("failed".equals(result)) {
-                        Platform.runLater(() -> notice("更新未完成，请从 GitHub Releases 下载试装包重试。"));
-                    }
+                    Platform.runLater(() -> {
+                        state = State.IDLE;
+                        if (manualCheck != null && manualCheck.isShowing()) {
+                            check(false);
+                        } else if ("failed".equals(result)) {
+                            notice("更新未完成，请从 GitHub Releases 下载安装包重试。");
+                        }
+                    });
                     return;
                 }
                 UpdateFeed feed = UpdateFeed.configured(UpdateRelease.publicKey(publicKey), windows);
-                UpdateRelease release = feed.check(System.getProperty("chat.update.version", ""));
-                if (release != null) {
-                    Platform.runLater(() -> offerDownload(feed, release));
-                }
+                String version = System.getProperty("chat.update.version", "");
+                UpdateRelease release = feed.check(version);
+                Platform.runLater(() -> finishCheck(feed, release, "当前已是最新版本（" + version + "）。"));
             } catch (IOException | GeneralSecurityException | IllegalArgumentException ex) {
                 System.err.println("检查 Chat 更新失败：" + ex);
+                Platform.runLater(() -> finishCheck(null, null, "检查更新失败，请稍后重试。"));
             }
         });
     }
 
-    private static void offerDownload(UpdateFeed feed, UpdateRelease release) {
-        if (windows().isEmpty()) {
+    private static void finishCheck(UpdateFeed feed, UpdateRelease release, String message) {
+        Alert progress = manualCheck;
+        manualCheck = null;
+        boolean showResult = progress != null && progress.isShowing();
+        if (release == null || windows().isEmpty()) {
+            state = State.IDLE;
+            if (showResult) {
+                progress.setGraphic(null);
+                progress.setContentText(message);
+                progress.getDialogPane().getButtonTypes().setAll(ButtonType.OK);
+            }
             return;
         }
+        Window owner = owner(showResult ? progress.getOwner() : null);
+        if (showResult) {
+            progress.close();
+        }
+        state = State.UPDATING;
+        offerDownload(owner, feed, release);
+    }
+
+    private static void offerDownload(Window owner, UpdateFeed feed, UpdateRelease release) {
         var update = new ButtonType("更新并重启", ButtonBar.ButtonData.OK_DONE);
-        Window owner = owner(null);
         Alert dialog = dialog(owner, "Chat " + release.version() + " 已发布", update, LATER);
         dialog.setOnHidden(event -> {
             if (update.equals(dialog.getResult())) {
                 download(owner, feed, release);
+            } else {
+                state = State.IDLE;
             }
         });
         dialog.show();
@@ -114,6 +166,7 @@ public final class DesktopUpdates {
                 Platform.runLater(() -> {
                     progress.setOnCloseRequest(null);
                     progress.close();
+                    state = State.IDLE;
                     notice("更新下载或校验失败。可以继续使用当前版本。");
                 });
             }
@@ -123,6 +176,7 @@ public final class DesktopUpdates {
     private static void install(Window owner, UpdateRelease release, Path file) {
         int count = windows().size();
         if (count == 0) {
+            state = State.IDLE;
             discard(file);
             return;
         }
@@ -146,6 +200,7 @@ public final class DesktopUpdates {
                 System.err.println("启动 Chat 安装程序失败：" + ex);
                 discard(file);
                 Platform.runLater(() -> {
+                    state = State.IDLE;
                     resume();
                     notice("无法启动安装，当前版本可以继续使用。");
                 });
@@ -155,6 +210,7 @@ public final class DesktopUpdates {
 
     private static void awaitOtherWindows(Window previousOwner, UpdateRelease release, Path file) {
         if (windows().isEmpty()) {
+            state = State.IDLE;
             discard(file);
             return;
         }
@@ -165,6 +221,7 @@ public final class DesktopUpdates {
             if (continueButton.equals(dialog.getResult())) {
                 install(owner, release, file);
             } else {
+                state = State.IDLE;
                 discard(file);
             }
         });
@@ -180,8 +237,12 @@ public final class DesktopUpdates {
     }
 
     private static void notice(String message) {
+        notice(null, message);
+    }
+
+    private static void notice(Window preferred, String message) {
         if (!windows().isEmpty()) {
-            dialog(owner(null), message, ButtonType.OK).show();
+            dialog(owner(preferred), message, ButtonType.OK).show();
         }
     }
 

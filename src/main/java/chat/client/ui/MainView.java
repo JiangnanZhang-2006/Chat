@@ -37,6 +37,7 @@ import javafx.scene.shape.SVGPath;
 import javafx.stage.FileChooser;
 import chat.client.FileNames;
 import chat.client.TimeText;
+import chat.client.update.DesktopUpdates;
 import chat.protocol.Avatar;
 import chat.protocol.AvatarColors;
 import chat.protocol.ChatRecord;
@@ -340,7 +341,8 @@ public final class MainView {
         railBox.setAlignment(Pos.TOP_CENTER);
         railBox.setPadding(new Insets(16, 8, 16, 8));
         railBox.setMaxHeight(Double.MAX_VALUE);
-        userBar = new UserBar(this::showAccount, actions::refresh, actions::exit);
+        userBar = new UserBar(this::showAccount, actions::refresh,
+                () -> DesktopUpdates.checkManually(shell.getScene().getWindow()), actions::exit);
         userBar.setProfile(this.self, selfColor, selfAvatar);
         accountView = new AccountView(new AccountActions() {
             @Override

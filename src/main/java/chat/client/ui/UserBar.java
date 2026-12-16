@@ -31,7 +31,7 @@ public final class UserBar extends HBox {
     private boolean armed;
     private boolean openAtPress;
 
-    public UserBar(Runnable onAccount, Runnable onRefresh, Runnable onExit) {
+    public UserBar(Runnable onAccount, Runnable onRefresh, Runnable onCheckUpdates, Runnable onExit) {
         getStyleClass().add("user-bar");
         setAlignment(Pos.CENTER_LEFT);
         setSpacing(8);
@@ -66,6 +66,7 @@ public final class UserBar extends HBox {
                 item("账号", onAccount),
                 themes,
                 item("刷新", onRefresh),
+                item("检查更新", onCheckUpdates),
                 item("退出", onExit));
         Theme.paint(panel);
         Theme.listen(panel, () -> Theme.paint(panel));
@@ -167,7 +168,7 @@ public final class UserBar extends HBox {
         double width = 180;
         double menuHeight = panel.prefHeight(width);
         if (!Double.isFinite(menuHeight) || menuHeight < 36) {
-            menuHeight = 156;
+            menuHeight = 192;
         }
         panel.resize(width, menuHeight);
         panel.layout();
