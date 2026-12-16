@@ -20,6 +20,7 @@ import java.util.Arrays;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 public final class ServerMain {
     private static final long IDLE_NANOS = Duration.ofMinutes(2).toNanos();
@@ -68,6 +69,11 @@ public final class ServerMain {
     }
 
     static void serve(ServerSocket server, Database database, String localToken) throws IOException {
+        serve(server, database, localToken, () -> false);
+    }
+
+    static void serve(ServerSocket server, Database database, String localToken, BooleanSupplier stopWhenIdle)
+            throws IOException {
         ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2, task -> {
             Thread thread = new Thread(task, "chat-ping");
             thread.setDaemon(true);
@@ -88,7 +94,8 @@ public final class ServerMain {
                 try {
                     socket = server.accept();
                 } catch (SocketTimeoutException ex) {
-                    if (active.get() == 0 && System.nanoTime() - lastAccepted >= IDLE_NANOS) {
+                    if (active.get() == 0 && (stopWhenIdle.getAsBoolean()
+                            || System.nanoTime() - lastAccepted >= IDLE_NANOS)) {
                         return;
                     }
                     continue;

@@ -8,6 +8,12 @@
 
 macOS 上，Chat 在后台时点击图标会切回原窗口，已在前台时再点一次会新建登录窗口。Windows 上再次打开桌面快捷方式会新建登录窗口。每个窗口都能使用不同的在线或离线账号，关闭窗口只结束该窗口的会话。所有离线窗口共用本机的服务端和数据库。
 
+## 应用内更新
+
+从支持 OTA 的安装包启动后，Chat 会在后台检查正式版。发现新版时，可以选择「更新并重启」或「稍后」。下载期间可以继续聊天，安装前需要关闭其他 Chat 窗口。安装保留离线数据，完成后会打开一个新的登录窗口。macOS 上请先把 Chat 拖到「应用程序」或其他可写位置再运行。
+
+更新默认先访问 GitHub Releases，再尝试 `gh-proxy.com`、`gh.monlor.com`、`gh.996986.xyz`、`ghfast.top`。可用环境变量 `CHAT_UPDATE_MIRRORS` 按逗号分隔配置备用 HTTPS 站点，设为空字符串时只走直连。所有源都使用同一签名清单，安装前会验证 Ed25519 签名及安装包大小和 SHA-256。
+
 ## 构建试装包
 
 在目标系统上使用同架构 JDK 21、Maven。macOS 构建机需要可用的 Xcode 命令行工具；Windows 构建机另外需要 WiX 3。参见 [jpackage 文档](https://docs.oracle.com/en/java/javase/21/jpackage/packaging-overview.html)。
@@ -19,6 +25,15 @@ java packaging/BuildInstaller.java
 
 产物在 `target/installers`。可通过环境变量 `CHAT_ONLINE_ENDPOINT` 覆盖默认的 `域名:端口`，通过 `CHAT_ONLINE_TRUST_PEM` 提供对应的公开信任证书文件。证书名称必须匹配实际域名。构建接受公开证书，服务端的密钥库和密码由部署者单独保管。项目内的公开证书用于当前默认服务端。
 
+OTA 试装工作流生成两个版本，使用一次性密钥和本地 HTTPS 源测试安装、重开和离线账号登录。正式构建时，将持续使用的 Ed25519 公钥文件内容设为两端构建的 `CHAT_UPDATE_PUBLIC_KEY`。未设置公钥的构建不会检查更新。签名私钥留在仓库外。
+
+```sh
+java packaging/SignUpdate.java keygen /path/to/new-key-directory
+java packaging/SignUpdate.java sign 1.0.4 /path/to/installers /path/to/keys/private.txt
+```
+
+在对应的 `v1.0.4` GitHub Release 中一起上传 `chat-update.txt`、`Chat-1.0.4.dmg` 和 `Chat-1.0.4.msi`。发布前确保该 Release 标为正式版，两个安装包都使用与清单签名私钥对应的公钥。现有 1.0.3 需手动安装一次支持 OTA 的版本。
+
 ## 运行在线服务端
 
 服务端电脑需要 JDK 21、MySQL 和 SakuraLauncher。配置 MySQL 连接时可通过 JVM 属性 `chat.db.config` 指向仓库外的配置文件，默认设置位于 `src/main/resources/db.properties`。数据库为 `QQ` 时可在首次运行创建缺失的表。
@@ -26,7 +41,7 @@ java packaging/BuildInstaller.java
 在 macOS 从源码构建后启动服务端：
 
 ```sh
-java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.3.jar:target/dependency/*' \
+java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.4.jar:target/dependency/*' \
   chat.server.ServerMain --tls /path/to/online.p12
 ```
 
@@ -37,5 +52,5 @@ java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.3.jar:target/d
 编译、测试和准备运行时依赖后，用以下命令打开客户端。Windows 上 classpath 分隔符为 `;`。
 
 ```sh
-java --enable-native-access=ALL-UNNAMED -cp 'target/chat-1.0.3.jar:target/dependency/*' chat.launch.DesktopMain
+java --enable-native-access=ALL-UNNAMED -cp 'target/chat-1.0.4.jar:target/dependency/*' chat.launch.DesktopMain
 ```

@@ -1,6 +1,7 @@
 package chat.client;
 
 import chat.client.ui.ClientUi;
+import chat.client.update.DesktopUpdates;
 import javafx.application.Platform;
 import javafx.collections.ListChangeListener;
 import javafx.stage.Stage;
@@ -59,6 +60,9 @@ final class MacReopen {
     // Called by AppKit; keep all stage access on the JavaFX application thread.
     private static void handleReopen(boolean openNew) {
         Platform.runLater(() -> {
+            if (DesktopUpdates.installing()) {
+                return;
+            }
             var windows = Window.getWindows().stream()
                     .filter(window -> window instanceof Stage stage && stage.getOwner() == null)
                     .map(Stage.class::cast)

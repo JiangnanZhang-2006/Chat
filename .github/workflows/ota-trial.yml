@@ -1,0 +1,110 @@
+name: OTA trial
+
+on:
+  push:
+    branches: ['codex/chat-ota']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            extension: msi
+            unused-extension: dmg
+            artifact: Chat-OTA-Windows-x64
+          - runner: macos-15
+            extension: dmg
+            unused-extension: msi
+            artifact: Chat-OTA-macOS-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Locate WiX
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
+            if (-not $env:WIX) { throw 'WiX 3 is missing' }
+            Join-Path $env:WIX 'bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+      - name: Build both trial versions
+        shell: pwsh
+        run: |
+          $trial = Join-Path $env:RUNNER_TEMP 'ota-trial'
+          New-Item -ItemType Directory -Path $trial
+          java packaging/SignUpdate.java keygen (Join-Path $trial 'keys')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:CHAT_UPDATE_PUBLIC_KEY = Get-Content (Join-Path $trial 'keys/public.txt') -Raw
+          foreach ($version in @('1.0.4', '1.0.5')) {
+            $env:CHAT_PACKAGE_VERSION = $version
+            mvn -B "-Drevision=$version" package dependency:copy-dependencies "-DincludeScope=runtime"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            java packaging/BuildInstaller.java
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $feed = New-Item -ItemType Directory -Path (Join-Path $trial 'feed')
+          Copy-Item target/installers/Chat-1.0.5.${{ matrix.extension }} $feed
+          Set-Content (Join-Path $feed 'Chat-1.0.5.${{ matrix.unused-extension }}') 'unused platform fixture'
+          java packaging/SignUpdate.java sign 1.0.5 $feed.FullName (Join-Path $trial 'keys/private.txt')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install Windows baseline
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $msi = (Resolve-Path target/installers/Chat-1.0.4.msi).Path
+          $log = Join-Path $env:RUNNER_TEMP 'ota-trial/baseline.log'
+          $install = Start-Process msiexec.exe -Wait -PassThru -ArgumentList ('/i "{0}" /qn /norestart /l*v "{1}"' -f $msi, $log)
+          if ($install.ExitCode -ne 0) { Get-Content $log -Tail 60; exit $install.ExitCode }
+          $launcher = @($env:LOCALAPPDATA, $env:ProgramFiles) |
+            ForEach-Object { Join-Path $_ 'Chat/Chat.exe' } |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $launcher) { throw 'Installed Chat launcher missing' }
+          "CHAT_TRIAL_LAUNCHER=$launcher" >> $env:GITHUB_ENV
+      - name: Install macOS baseline
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mountpoint=$(mktemp -d "$RUNNER_TEMP/ota-mount.XXXXXX")
+          hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" target/installers/Chat-1.0.4.dmg
+          ditto "$mountpoint/Chat.app" "$RUNNER_TEMP/ota-trial/Chat.app"
+          hdiutil detach "$mountpoint"
+          printf 'CHAT_TRIAL_LAUNCHER=%s\n' "$RUNNER_TEMP/ota-trial/Chat.app/Contents/MacOS/Chat" >> "$GITHUB_ENV"
+      - name: Run installed OTA test
+        shell: pwsh
+        run: |
+          $trial = Join-Path $env:RUNNER_TEMP 'ota-trial'
+          $classes = New-Item -ItemType Directory -Path (Join-Path $trial 'classes')
+          $classpath = @('target/classes', 'target/dependency/*', $classes.FullName) -join [IO.Path]::PathSeparator
+          javac --release 21 -cp $classpath -d $classes.FullName packaging/UpdateSmoke.java packaging/UpdateSmokeAgent.java
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $manifest = Join-Path $trial 'agent.mf'
+          Set-Content $manifest 'Premain-Class: UpdateSmokeAgent'
+          $agent = Join-Path $trial 'agent.jar'
+          jar --create --file $agent --manifest $manifest -C $classes.FullName UpdateSmokeAgent.class
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          java -cp $classpath UpdateSmoke $env:CHAT_TRIAL_LAUNCHER $trial (Join-Path $trial 'feed') $agent
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: target/installers/*.${{ matrix.extension }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ${{ matrix.artifact }}-logs
+          path: |
+            ${{ runner.temp }}/ota-trial/*.log
+            ${{ runner.temp }}/ota-trial/offline/updates/*.log

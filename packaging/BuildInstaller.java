@@ -1,22 +1,42 @@
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyFactory;
 import java.security.cert.CertificateFactory;
+import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.jar.JarFile;
+import javax.xml.xpath.XPathFactory;
+import org.xml.sax.InputSource;
 
 public class BuildInstaller {
     private static final String PRODUCT = "Chat";
-    private static final String APP_VERSION = "1.0.3";
-    private static final String JAR = "chat-" + APP_VERSION + ".jar";
 
     public static void main(String[] args) throws Exception {
         if (args.length > 1 || args.length == 1 && !"--app-image".equals(args[0])) {
             throw new IllegalArgumentException("用法：java packaging/BuildInstaller.java [--app-image]");
         }
         boolean appImage = args.length == 1;
+        String version = System.getenv("CHAT_PACKAGE_VERSION");
+        if (version == null) {
+            try (var pom = Files.newInputStream(Path.of("pom.xml"))) {
+                version = XPathFactory.newInstance().newXPath()
+                        .evaluate("/*[local-name()='project']/*[local-name()='properties']/*[local-name()='revision']",
+                                new InputSource(pom)).strip();
+            }
+        }
+        if (!version.matches("(0|[1-9][0-9]{0,3})(\\.(0|[1-9][0-9]{0,3})){2}")) {
+            throw new IllegalArgumentException("安装包版本须为三段数字");
+        }
+        String jarName = "chat-" + version + ".jar";
+        String updateKey = System.getenv().getOrDefault("CHAT_UPDATE_PUBLIC_KEY", "").strip();
+        if (!updateKey.isEmpty()) {
+            KeyFactory.getInstance("Ed25519")
+                    .generatePublic(new X509EncodedKeySpec(Base64.getDecoder().decode(updateKey)));
+        }
         String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
         String arch = System.getProperty("os.arch");
         boolean windows = os.startsWith("windows") && ("amd64".equals(arch) || "x86_64".equals(arch));
@@ -38,11 +58,11 @@ public class BuildInstaller {
         Path icon = Path.of("packaging", "icons", windows ? "Chat.ico" : "Chat.icns").toAbsolutePath();
         Path dependencies = target.resolve("dependency");
         Path staging = Files.createTempDirectory(target, "installer-input-");
-        Path application = staging.resolve(JAR);
+        Path application = staging.resolve(jarName);
         Path output = target.resolve(appImage ? "app-images" : "installers");
         Files.createDirectories(output);
         try {
-            Files.copy(target.resolve(JAR), application);
+            Files.copy(target.resolve(jarName), application);
             if (!windows) {
                 Path include = Path.of(System.getProperty("java.home"), "include");
                 run(List.of("xcrun", "--sdk", "macosx", "clang", "-dynamiclib", "-fobjc-arc",
@@ -69,15 +89,19 @@ public class BuildInstaller {
             }
             List<String> command = new ArrayList<>(List.of(tool("jpackage", windows),
                     "--type", appImage ? "app-image" : windows ? "msi" : "dmg",
-                    "--name", PRODUCT, "--app-version", APP_VERSION, "--verbose",
+                    "--name", PRODUCT, "--app-version", version, "--verbose",
                     "--icon", icon.toString(),
                     "--input", staging.toString(), "--dest", output.toString(),
-                    "--main-jar", JAR, "--main-class", "chat.launch.DesktopMain",
+                    "--main-jar", jarName, "--main-class", "chat.launch.DesktopMain",
                     "--add-modules", "java.se,jdk.crypto.ec,jdk.unsupported,jdk.zipfs",
                     "--jlink-options", "--strip-debug --no-header-files --no-man-pages",
                     "--java-options", "--enable-native-access=ALL-UNNAMED"));
             if (!endpoint.isEmpty()) {
                 command.addAll(List.of("--java-options", "-Dchat.online.endpoint=" + endpoint));
+            }
+            if (!updateKey.isEmpty()) {
+                command.addAll(List.of("--java-options", "-Dchat.update.version=" + version,
+                        "--java-options", "-Dchat.update.key=" + updateKey));
             }
             if (windows && !appImage) {
                 command.addAll(List.of("--win-per-user-install", "--win-menu", "--win-shortcut",

@@ -1,0 +1,213 @@
+package chat.client.update;
+
+import javafx.application.Platform;
+import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.ProgressIndicator;
+import javafx.stage.Modality;
+import javafx.stage.Stage;
+import javafx.stage.Window;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+
+public final class DesktopUpdates {
+    private static final ButtonType LATER = new ButtonType("稍后", ButtonBar.ButtonData.CANCEL_CLOSE);
+    private static UpdateInstallation installation;
+    private static boolean windows;
+    private static boolean installing;
+
+    private DesktopUpdates() {
+    }
+
+    public static boolean enter() {
+        String launcher = System.getProperty("jpackage.app-path");
+        if (launcher == null) {
+            return true;
+        }
+        windows = System.getProperty("os.name").startsWith("Windows");
+        try {
+            installation = UpdateInstallation.enter(launcher, windows);
+            return installation != null;
+        } catch (IOException | RuntimeException ex) {
+            System.err.println("无法初始化 Chat 更新：" + ex);
+            return true;
+        }
+    }
+
+    public static void leave() {
+        if (installation != null) {
+            try {
+                installation.close();
+            } catch (IOException ex) {
+                System.err.println("无法清理 Chat 更新状态：" + ex);
+            }
+        }
+    }
+
+    public static boolean installing() {
+        return installing;
+    }
+
+    public static void check() {
+        String publicKey = System.getProperty("chat.update.key", "");
+        if (installation == null || publicKey.isBlank()) {
+            return;
+        }
+        Thread.startVirtualThread(() -> {
+            try {
+                String result = installation.previousResult();
+                if (!result.isEmpty()) {
+                    if ("failed".equals(result)) {
+                        Platform.runLater(() -> notice("更新未完成，请从 GitHub Releases 下载试装包重试。"));
+                    }
+                    return;
+                }
+                UpdateFeed feed = UpdateFeed.configured(UpdateRelease.publicKey(publicKey), windows);
+                UpdateRelease release = feed.check(System.getProperty("chat.update.version", ""));
+                if (release != null) {
+                    Platform.runLater(() -> offerDownload(feed, release));
+                }
+            } catch (IOException | GeneralSecurityException | IllegalArgumentException ex) {
+                System.err.println("检查 Chat 更新失败：" + ex);
+            }
+        });
+    }
+
+    private static void offerDownload(UpdateFeed feed, UpdateRelease release) {
+        if (windows().isEmpty()) {
+            return;
+        }
+        var update = new ButtonType("更新并重启", ButtonBar.ButtonData.OK_DONE);
+        Alert dialog = dialog("Chat " + release.version() + " 已发布", update, LATER);
+        dialog.setOnHidden(event -> {
+            if (update.equals(dialog.getResult())) {
+                download(feed, release);
+            }
+        });
+        dialog.show();
+    }
+
+    private static void download(UpdateFeed feed, UpdateRelease release) {
+        var progress = dialog("正在下载并验证更新，其他窗口可以继续使用。", ButtonType.CLOSE);
+        progress.setGraphic(new ProgressIndicator());
+        progress.setOnCloseRequest(event -> event.consume());
+        progress.show();
+        Thread.startVirtualThread(() -> {
+            Path file = null;
+            try {
+                file = installation.staging().resolve(release.assetName(windows));
+                feed.download(release, file);
+                Path verified = file;
+                Platform.runLater(() -> {
+                    progress.setOnCloseRequest(null);
+                    progress.close();
+                    install(release, verified);
+                });
+            } catch (IOException ex) {
+                discard(file);
+                Platform.runLater(() -> {
+                    progress.setOnCloseRequest(null);
+                    progress.close();
+                    notice("更新下载或校验失败。可以继续使用当前版本。");
+                });
+            }
+        });
+    }
+
+    private static void install(UpdateRelease release, Path file) {
+        int count = windows().size();
+        if (count == 0) {
+            discard(file);
+            return;
+        }
+        if (count > 1) {
+            awaitOtherWindows(release, file);
+            return;
+        }
+        installing = true;
+        Platform.setImplicitExit(false);
+        Thread.startVirtualThread(() -> {
+            try {
+                if (installation.start(release, file)) {
+                    Platform.runLater(Platform::exit);
+                } else {
+                    Platform.runLater(() -> {
+                        resume();
+                        awaitOtherWindows(release, file);
+                    });
+                }
+            } catch (IOException | RuntimeException ex) {
+                System.err.println("启动 Chat 安装程序失败：" + ex);
+                discard(file);
+                Platform.runLater(() -> {
+                    resume();
+                    notice("无法启动安装，当前版本可以继续使用。");
+                });
+            }
+        });
+    }
+
+    private static void awaitOtherWindows(UpdateRelease release, Path file) {
+        if (windows().isEmpty()) {
+            discard(file);
+            return;
+        }
+        var continueButton = new ButtonType("继续安装", ButtonBar.ButtonData.OK_DONE);
+        Alert dialog = dialog("请先关闭其他 Chat 窗口，再继续安装。", continueButton, LATER);
+        dialog.setOnHidden(event -> {
+            if (continueButton.equals(dialog.getResult())) {
+                install(release, file);
+            } else {
+                discard(file);
+            }
+        });
+        dialog.show();
+    }
+
+    private static void resume() {
+        installing = false;
+        Platform.setImplicitExit(true);
+        if (windows().isEmpty()) {
+            Platform.exit();
+        }
+    }
+
+    private static void notice(String message) {
+        if (!windows().isEmpty()) {
+            dialog(message, ButtonType.OK).show();
+        }
+    }
+
+    private static Alert dialog(String message, ButtonType... buttons) {
+        Alert alert = new Alert(Alert.AlertType.INFORMATION, message, buttons);
+        alert.setTitle("Chat 更新");
+        alert.setHeaderText(null);
+        var candidates = windows();
+        if (!candidates.isEmpty()) {
+            alert.initOwner(candidates.stream().filter(Window::isFocused).findFirst().orElse(candidates.getLast()));
+        }
+        alert.initModality(Modality.NONE);
+        return alert;
+    }
+
+    private static java.util.List<Window> windows() {
+        return Window.getWindows().stream()
+                .filter(window -> window instanceof Stage stage && stage.getOwner() == null)
+                .toList();
+    }
+
+    private static void discard(Path file) {
+        if (file != null) {
+            try {
+                Files.deleteIfExists(file);
+                Files.deleteIfExists(file.getParent());
+            } catch (IOException ex) {
+                System.err.println("无法清理更新下载：" + ex);
+            }
+        }
+    }
+}
