@@ -10,7 +10,6 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.file.Path;
 import java.util.concurrent.ConcurrentHashMap;
@@ -33,7 +32,7 @@ public final class ClientSession {
 
     private volatile Socket socket;
     private volatile OutputStream out;
-    private volatile String host = "";
+    private volatile Endpoint endpoint;
     private volatile String self = "";
     private volatile boolean closed;
 
@@ -45,16 +44,20 @@ public final class ClientSession {
         return self;
     }
 
-    public void register(String nextHost, String username, String password) {
+    public void register(Endpoint target, String username, String password) {
         worker(() -> {
-            ensureConnected(nextHost);
+            if (!connectForAuth(target)) {
+                return;
+            }
             send(Msg.of("register").put("username", username).put("password", password));
         });
     }
 
-    public void login(String nextHost, String username, String password) {
+    public void login(Endpoint target, String username, String password) {
         worker(() -> {
-            ensureConnected(nextHost);
+            if (!connectForAuth(target)) {
+                return;
+            }
             self = username;
             send(Msg.of("login").put("username", username).put("password", password));
         });
@@ -318,26 +321,50 @@ public final class ClientSession {
         if (closed) {
             return;
         }
-        Platform.runLater(() -> listener.onFailed("连接失败"));
+        Platform.runLater(() -> {
+            if (!closed) {
+                listener.onFailed("连接失败");
+            }
+        });
     }
 
-    private void ensureConnected(String nextHost) throws IOException {
-        synchronized (connectLock) {
-            Socket current = this.socket;
-            if (current != null && current.isConnected() && !current.isClosed() && nextHost.equals(this.host)) {
-                return;
+    private boolean connectForAuth(Endpoint target) {
+        try {
+            ensureConnected(target);
+            return true;
+        } catch (IOException ex) {
+            if (!closed) {
+                Platform.runLater(() -> {
+                    if (!closed) {
+                        listener.onConnectionFailed();
+                    }
+                });
             }
+            return false;
+        }
+    }
+
+    private void ensureConnected(Endpoint target) throws IOException {
+        Socket current = socket;
+        if (current != null && current.isConnected() && !current.isClosed() && target.equals(endpoint)) {
+            return;
+        }
+        synchronized (connectLock) {
             closeSocket();
-            Socket opened = new Socket();
-            opened.setTcpNoDelay(true);
-            opened.connect(new InetSocketAddress(nextHost, Wire.PORT));
-            this.host = nextHost;
+        }
+        Socket opened = target.open();
+        synchronized (connectLock) {
+            if (closed) {
+                opened.close();
+                throw new IOException("连接已关闭");
+            }
+            this.endpoint = target;
             this.out = opened.getOutputStream();
             this.socket = opened;
-            Thread thread = new Thread(() -> readLoop(opened), "qq-reader");
-            thread.setDaemon(true);
-            thread.start();
         }
+        Thread thread = new Thread(() -> readLoop(opened), "qq-reader");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     private void closeSocket() {
@@ -367,7 +394,7 @@ public final class ClientSession {
             OutputStream output = current.getOutputStream();
             BufferedReader reader = Wire.reader(current.getInputStream());
             Msg msg;
-            while ((msg = Wire.read(reader)) != null) {
+            while ((msg = Wire.read(reader)) != null && !closed) {
                 handle(output, msg);
             }
             end(current);
@@ -380,7 +407,11 @@ public final class ClientSession {
 
     private void end(Socket current) {
         if (!closed && current == this.socket) {
-            Platform.runLater(() -> listener.onDisconnected());
+            Platform.runLater(() -> {
+                if (!closed && current == socket) {
+                    listener.onDisconnected();
+                }
+            });
         }
     }
 
@@ -408,23 +439,27 @@ public final class ClientSession {
             Platform.runLater(() -> listener.onFileCancel(id));
             return;
         }
-        Platform.runLater(() -> deliver(msg));
+        Platform.runLater(() -> {
+            if (!closed) {
+                deliver(msg);
+            }
+        });
     }
 
     private void startTransfer(Msg msg) {
         String transferId = msg.str("transferId");
         long length = msg.lng("length");
         String role = msg.str("role");
-        String targetHost = this.host;
+        Endpoint target = this.endpoint;
         String username = this.self;
         String id = msg.str("id");
         if ("sender".equals(role)) {
             File file = outgoing.get(id);
-            if (file == null || username.isEmpty() || targetHost.isEmpty()) {
+            if (file == null || username.isEmpty() || target == null) {
                 return;
             }
             Thread thread = new Thread(
-                    () -> FilePump.send(targetHost, username, transferId, file, length),
+                    () -> FilePump.send(target, username, transferId, file, length),
                     "qq-file-send");
             thread.setDaemon(true);
             thread.start();
@@ -434,12 +469,12 @@ public final class ClientSession {
             return;
         }
         SaveTarget save = incoming.remove(id);
-        if (save == null || username.isEmpty() || targetHost.isEmpty()) {
+        if (save == null || username.isEmpty() || target == null) {
             return;
         }
         Path path = FileNames.unused(save.directory().toPath(), save.filename());
         Thread thread = new Thread(
-                () -> FilePump.receive(targetHost, username, transferId, path, length),
+                () -> FilePump.receive(target, username, transferId, path, length),
                 "qq-file-recv");
         thread.setDaemon(true);
         thread.start();

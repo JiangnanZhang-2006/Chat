@@ -8,7 +8,6 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,10 +19,10 @@ public final class FilePump {
     private FilePump() {
     }
 
-    public static void send(String host, String username, String transferId, File file, long length) {
+    public static void send(Endpoint targetServer, String username, String transferId, File file, long length) {
         Socket socket = null;
         try {
-            socket = open(host);
+            socket = targetServer.open();
             OutputStream output = socket.getOutputStream();
             Wire.send(output, hello(username, transferId, "sender"));
             try (InputStream input = new FileInputStream(file)) {
@@ -36,12 +35,12 @@ public final class FilePump {
         }
     }
 
-    public static void receive(String host, String username, String transferId, Path target, long length) {
+    public static void receive(Endpoint targetServer, String username, String transferId, Path target, long length) {
         Socket socket = null;
         boolean created = false;
         boolean complete = false;
         try {
-            socket = open(host);
+            socket = targetServer.open();
             Wire.send(socket.getOutputStream(), hello(username, transferId, "receiver"));
             Path parent = target.getParent();
             if (parent != null) {
@@ -88,13 +87,6 @@ public final class FilePump {
         }
         output.flush();
         return true;
-    }
-
-    private static Socket open(String host) throws IOException {
-        Socket socket = new Socket();
-        socket.setTcpNoDelay(true);
-        socket.connect(new InetSocketAddress(host, Wire.PORT));
-        return socket;
     }
 
     private static void close(Socket socket) {

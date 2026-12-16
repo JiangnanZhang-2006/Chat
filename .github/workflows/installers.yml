@@ -1,0 +1,58 @@
+name: Trial installers
+
+on:
+  push:
+    branches: ['codex/chat-installers']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            artifact: CourseChat-windows-x64
+            extension: msi
+          - runner: macos-15
+            artifact: CourseChat-macos-arm64
+            extension: dmg
+    runs-on: ${{ matrix.runner }}
+    env:
+      CHAT_ONLINE_ENDPOINT: ${{ vars.CHAT_ONLINE_ENDPOINT }}
+      CHAT_ONLINE_TRUST_CERTIFICATE: ${{ vars.CHAT_ONLINE_TRUST_CERTIFICATE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Locate WiX
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
+            if (-not $env:WIX) { throw 'WiX 3 was not found on the runner' }
+            Join-Path $env:WIX 'bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+      - name: Build and test
+        run: mvn -B clean package dependency:copy-dependencies "-DincludeScope=runtime"
+      - name: Stage public server certificate
+        shell: pwsh
+        run: |
+          if ($env:CHAT_ONLINE_TRUST_CERTIFICATE) {
+            $certificate = Join-Path $env:RUNNER_TEMP 'chat-online-trust.pem'
+            Set-Content -LiteralPath $certificate -Value $env:CHAT_ONLINE_TRUST_CERTIFICATE -Encoding ascii
+            "CHAT_ONLINE_TRUST_PEM=$certificate" >> $env:GITHUB_ENV
+          }
+      - name: Package installer
+        run: java packaging/BuildInstaller.java
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: target/installers/*.${{ matrix.extension }}
+          if-no-files-found: error

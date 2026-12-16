@@ -1,10 +1,16 @@
 package qq.client.ui;
 
+import javafx.application.Platform;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import javafx.stage.WindowEvent;
 import qq.client.ClientListener;
 import qq.client.ClientSession;
+import qq.client.Endpoint;
+import qq.client.OfflineService;
+
+import javax.net.ssl.SSLException;
+import java.io.IOException;
 import qq.protocol.Avatar;
 import qq.protocol.ChatRecord;
 import qq.protocol.ChatTexts;
@@ -22,7 +28,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class ClientUi implements ClientListener, ShellActions {
     private final Stage homeStage;
-    private final ClientSession session;
+    private ClientSession session;
+    private Endpoint localEndpoint;
+    private boolean offline;
+    private long connectionAttempt;
     private final Map<String, SaveDirectoryPrompt> savePrompts = new HashMap<>();
     private HomeView homeView;
     private RegisterView registerView;
@@ -52,11 +61,90 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     public void open() {
-        homeView = new HomeView(this::showRegister, this::showLogin);
-        homeStage.setTitle("首页");
-        homeStage.setScene(Styles.scene(homeView.root(), 420, 220));
+        homeView = new HomeView(System.getProperty("qq.online.endpoint", "frp-shy.com:57439"),
+                this::switchMode, this::retryMode, this::showRegister, this::showLogin);
+        homeStage.setTitle("仿 QQ");
+        homeStage.setScene(Styles.scene(homeView.root(), 480, 260));
         homeStage.setOnCloseRequest(this::closeHome);
         homeStage.show();
+        startOnline();
+    }
+
+    private void switchMode() {
+        session.close();
+        session = new ClientSession(this);
+        if (offline) {
+            startOnline();
+        } else {
+            startOffline("");
+        }
+    }
+
+    private void retryMode() {
+        if (offline) {
+            startOffline("");
+        } else {
+            startOnline();
+        }
+    }
+
+    private void startOnline() {
+        offline = false;
+        long attempt = ++connectionAttempt;
+        Endpoint endpoint;
+        try {
+            endpoint = Endpoint.online(homeView.host());
+        } catch (IllegalArgumentException ex) {
+            if (homeView.host().isBlank()) {
+                startOffline("尚未配置在线服务器。");
+            } else {
+                homeView.update(false, "请输入有效的服务器域名和端口，再点重试。", false, false);
+            }
+            return;
+        }
+        homeView.update(false, "正在连接在线服务器…", true, false);
+        Thread.startVirtualThread(() -> {
+            try {
+                endpoint.probe();
+                ifCurrent(attempt, () -> homeView.update(false, "已连接在线服务器。", false, true));
+            } catch (IOException ex) {
+                Throwable cause = ex;
+                while (cause.getCause() != null && !(cause instanceof SSLException)) {
+                    cause = cause.getCause();
+                }
+                String message = cause instanceof SSLException
+                        ? "无法验证在线服务端的 TLS 连接。" : "无法连接在线服务器。";
+                ifCurrent(attempt, () -> startOffline(message));
+            }
+        });
+    }
+
+    private void startOffline(String notice) {
+        offline = true;
+        localEndpoint = null;
+        long attempt = ++connectionAttempt;
+        homeView.update(true, notice + "正在启动本地服务…", true, false);
+        Thread.startVirtualThread(() -> {
+            try {
+                Endpoint endpoint = OfflineService.connect();
+                ifCurrent(attempt, () -> {
+                    localEndpoint = endpoint;
+                    homeView.update(true, notice + "本地服务已就绪。", false, true);
+                });
+            } catch (IOException ex) {
+                ifCurrent(attempt, () -> homeView.update(true, notice + ex.getMessage(), false, false));
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+        });
+    }
+
+    private void ifCurrent(long attempt, Runnable action) {
+        Platform.runLater(() -> {
+            if (!leaving && attempt == connectionAttempt) {
+                action.run();
+            }
+        });
     }
 
     @Override
@@ -456,12 +544,52 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     @Override
-    public void onDisconnected() {
-        closePopups();
+    public void onConnectionFailed() {
         if (leaving) {
             return;
         }
-        Alerts.show("连接已断开");
+        boolean wasOffline = offline;
+        resetToHome();
+        startOffline(wasOffline ? "本地连接已断开，请重新登录。" : "在线连接失败，已切换到离线模式。");
+    }
+
+    @Override
+    public void onDisconnected() {
+        onConnectionFailed();
+    }
+
+    private void resetToHome() {
+        session.close();
+        session = new ClientSession(this);
+        for (SaveDirectoryPrompt prompt : List.copyOf(savePrompts.values())) {
+            prompt.close();
+        }
+        savePrompts.clear();
+        closePopups();
+        addWindow = null;
+        createWindow = null;
+        inviteWindow = null;
+        readersWindow = null;
+        fileStatesWindow = null;
+        pendingCreate = false;
+        pendingJoin = "";
+        inviteGroupId = "";
+        lookupQuery = "";
+        lookupUser = "";
+        lookupAvatar = Avatar.NONE;
+        navigating = true;
+        showHome();
+        closeStage(registerStage);
+        closeStage(loginStage);
+        closeStage(mainStage);
+        registerStage = null;
+        loginStage = null;
+        mainStage = null;
+        registerView = null;
+        loginView = null;
+        mainView = null;
+        mainReady = false;
+        navigating = false;
     }
 
     @Override
@@ -718,7 +846,7 @@ public final class ClientUi implements ClientListener, ShellActions {
         if (registerStage == null) {
             registerView = new RegisterView(this::submitRegister, this::backFromRegister);
             registerStage = new Stage();
-            registerStage.setTitle("注册");
+            registerStage.setTitle(offline ? "离线注册" : "在线注册");
             registerStage.setScene(Styles.scene(registerView.root(), 420, 280));
             registerStage.setOnCloseRequest(event -> {
                 if (!leaving && !navigating) {
@@ -735,7 +863,7 @@ public final class ClientUi implements ClientListener, ShellActions {
         if (loginStage == null) {
             loginView = new LoginView(this::submitLogin, this::backFromLogin);
             loginStage = new Stage();
-            loginStage.setTitle("登录");
+            loginStage.setTitle(offline ? "离线登录" : "在线登录");
             loginStage.setScene(Styles.scene(loginView.root(), 420, 280));
             loginStage.setOnCloseRequest(event -> {
                 if (!leaving && !navigating) {
@@ -748,21 +876,29 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     private void submitRegister() {
-        String host = homeView.host();
-        if (host.isBlank()) {
-            Alerts.show("请填写服务器地址");
-            return;
+        Endpoint endpoint = selectedEndpoint();
+        if (endpoint != null) {
+            session.register(endpoint, registerView.username(), registerView.password());
         }
-        session.register(host, registerView.username(), registerView.password());
     }
 
     private void submitLogin() {
-        String host = homeView.host();
-        if (host.isBlank()) {
-            Alerts.show("请填写服务器地址");
-            return;
+        Endpoint endpoint = selectedEndpoint();
+        if (endpoint != null) {
+            session.login(endpoint, loginView.username(), loginView.password());
         }
-        session.login(host, loginView.username(), loginView.password());
+    }
+
+    private Endpoint selectedEndpoint() {
+        if (offline) {
+            return localEndpoint;
+        }
+        try {
+            return Endpoint.online(homeView.host());
+        } catch (IllegalArgumentException ex) {
+            Alerts.show("请返回首页填写有效的在线服务器地址。");
+            return null;
+        }
     }
 
     private void backFromRegister() {
@@ -790,10 +926,10 @@ public final class ClientUi implements ClientListener, ShellActions {
         }
         mainView = new MainView(this, selfName, color);
         mainStage = new Stage();
-        mainStage.setTitle(selfName);
+        mainStage.setTitle(selfName + (offline ? " · 离线" : " · 在线"));
         mainStage.setScene(Styles.scene(mainView.root(), 1080, 720));
         mainStage.setOnCloseRequest(event -> {
-            if (leaving) {
+            if (leaving || navigating) {
                 return;
             }
             event.consume();

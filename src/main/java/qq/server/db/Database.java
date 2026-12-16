@@ -10,6 +10,7 @@ import qq.protocol.Quote;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.Connection;
@@ -81,7 +82,10 @@ public final class Database {
 
     public static Database open() throws SQLException {
         Properties properties = new Properties();
-        try (InputStream in = Database.class.getClassLoader().getResourceAsStream("db.properties")) {
+        String path = System.getProperty("qq.db.config");
+        try (InputStream in = path == null
+                ? Database.class.getClassLoader().getResourceAsStream("db.properties")
+                : java.nio.file.Files.newInputStream(Path.of(path))) {
             if (in == null) {
                 throw new SQLException("db.properties");
             }
@@ -96,6 +100,12 @@ public final class Database {
             throw new SQLException("db.properties");
         }
         return new Database(url, user, password);
+    }
+
+    public static Database offline(Path directory) {
+        String file = directory.resolve("chat").toAbsolutePath().toString().replace('\\', '/').replace(";", "\\;");
+        return new Database("jdbc:h2:file:" + file
+                + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;NON_KEYWORDS=USER;IGNORECASE=TRUE", "sa", "");
     }
 
     public static String errorLine(SQLException ex) {
@@ -121,6 +131,9 @@ public final class Database {
             throw new SQLException(ex);
         }
         try (Connection connection = connect()) {
+            if (url.startsWith("jdbc:h2:")) {
+                text = text.replace(" ENGINE=InnoDB DEFAULT CHARSET=utf8mb4", "");
+            }
             for (String part : text.split(";")) {
                 String sql = part.trim();
                 if (sql.isEmpty()) {
@@ -829,7 +842,7 @@ public final class Database {
         try (Statement statement = connection.createStatement()) {
             statement.execute(sql);
         } catch (SQLException ex) {
-            if (ex.getErrorCode() != 1060) {
+            if (ex.getErrorCode() != 1060 && !"42S21".equals(ex.getSQLState()) && ex.getErrorCode() != 42121) {
                 throw ex;
             }
         }
@@ -966,8 +979,8 @@ public final class Database {
         }
     }
 
-    private static boolean isDuplicate(SQLException ex) {
-        return ex.getErrorCode() == 1062;
+    static boolean isDuplicate(SQLException ex) {
+        return ex.getErrorCode() == 1062 || "23505".equals(ex.getSQLState());
     }
 
     // 当前这台 MySQL 没有 SHA1()，结果仍是它原来的 40 位小写十六进制。

@@ -85,6 +85,8 @@ public interface ClientListener {
 
     void onFileStates(String id, String filename, List<String> people, List<String> statuses);
 
+    void onConnectionFailed();
+
     void onDisconnected();
 
     void onPasswordResult(boolean ok, String message);

@@ -888,6 +888,6 @@ public final class GroupDatabase {
     }
 
     private static boolean isDuplicate(SQLException ex) {
-        return ex.getErrorCode() == 1062 || "23000".equals(ex.getSQLState());
+        return Database.isDuplicate(ex) || "23000".equals(ex.getSQLState());
     }
 }

@@ -1,0 +1,127 @@
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.cert.CertificateFactory;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.jar.JarFile;
+
+public class BuildInstaller {
+    private static final String PRODUCT = "CourseChat";
+    private static final String APP_VERSION = "1.0.0";
+    private static final String JAR = "qq-" + APP_VERSION + ".jar";
+
+    public static void main(String[] args) throws Exception {
+        if (args.length > 1 || args.length == 1 && !"--app-image".equals(args[0])) {
+            throw new IllegalArgumentException("用法：java packaging/BuildInstaller.java [--app-image]");
+        }
+        boolean appImage = args.length == 1;
+        String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
+        String arch = System.getProperty("os.arch");
+        boolean windows = os.startsWith("windows") && ("amd64".equals(arch) || "x86_64".equals(arch));
+        if (!windows && !(os.startsWith("mac") && "aarch64".equals(arch))) {
+            throw new IllegalArgumentException("请使用 Windows x64 或 Apple 芯片 Mac 的本机 JDK");
+        }
+        String endpoint = System.getenv().getOrDefault("CHAT_ONLINE_ENDPOINT", "").strip();
+        if (!endpoint.isEmpty()) {
+            if (!endpoint.matches("[a-zA-Z0-9.-]+:[0-9]{1,5}")) {
+                throw new IllegalArgumentException("CHAT_ONLINE_ENDPOINT 须为域名:端口");
+            }
+            int port = Integer.parseInt(endpoint.substring(endpoint.lastIndexOf(':') + 1));
+            if (port < 1 || port > 65535) {
+                throw new IllegalArgumentException("在线端口须介于 1 和 65535");
+            }
+        }
+
+        Path target = Path.of("target").toAbsolutePath();
+        Path dependencies = target.resolve("dependency");
+        Path staging = Files.createTempDirectory(target, "installer-input-");
+        Path application = staging.resolve(JAR);
+        Path output = target.resolve(appImage ? "app-images" : "installers");
+        Files.createDirectories(output);
+        try {
+            Files.copy(target.resolve(JAR), application);
+            try (var files = Files.list(dependencies)) {
+                List<Path> jars = files.filter(path -> path.toString().endsWith(".jar")).toList();
+                String nativeSuffix = windows ? "-win.jar" : "-mac-aarch64.jar";
+                for (String module : List.of("base", "graphics", "controls")) {
+                    if (jars.stream().noneMatch(path -> path.getFileName().toString().startsWith("javafx-" + module + "-")
+                            && path.getFileName().toString().endsWith(nativeSuffix))) {
+                        throw new IOException("缺少本机 JavaFX 模块：" + module + nativeSuffix);
+                    }
+                }
+                for (Path jar : jars) {
+                    Files.copy(jar, staging.resolve(jar.getFileName()));
+                }
+            }
+            String trustFile = System.getenv("CHAT_ONLINE_TRUST_PEM");
+            if (trustFile != null && !trustFile.isBlank()) {
+                addTrust(application, Path.of(trustFile), windows);
+            }
+            List<String> command = new ArrayList<>(List.of(tool("jpackage", windows),
+                    "--type", appImage ? "app-image" : windows ? "msi" : "dmg",
+                    "--name", PRODUCT, "--app-version", APP_VERSION,
+                    "--input", staging.toString(), "--dest", output.toString(),
+                    "--main-jar", JAR, "--main-class", "qq.launch.DesktopMain",
+                    "--add-modules", "java.se,jdk.crypto.ec,jdk.unsupported,jdk.zipfs",
+                    "--jlink-options", "--strip-debug --no-header-files --no-man-pages",
+                    "--java-options", "--enable-native-access=ALL-UNNAMED"));
+            if (!endpoint.isEmpty()) {
+                command.addAll(List.of("--java-options", "-Dqq.online.endpoint=" + endpoint));
+            }
+            if (windows && !appImage) {
+                command.addAll(List.of("--win-per-user-install", "--win-menu", "--win-shortcut",
+                        "--win-upgrade-uuid", "22714405-c076-4a22-a516-7120ef449772"));
+            }
+            if (!windows) {
+                command.addAll(List.of("--mac-package-identifier", "org.coursechat.desktop"));
+            }
+            run(command);
+        } finally {
+            try (var files = Files.list(staging)) {
+                for (Path file : files.toList()) {
+                    Files.deleteIfExists(file);
+                }
+            }
+            Files.deleteIfExists(staging);
+        }
+        System.out.println("产物目录 " + output);
+    }
+
+    private static void addTrust(Path application, Path trustFile, boolean windows) throws Exception {
+        String pem = Files.readString(trustFile);
+        if (pem.contains("PRIVATE KEY")) {
+            throw new IllegalArgumentException("安装包只接收公开证书");
+        }
+        try (var input = Files.newInputStream(trustFile)) {
+            if (CertificateFactory.getInstance("X.509").generateCertificates(input).isEmpty()) {
+                throw new IllegalArgumentException("公开证书文件为空");
+            }
+        }
+        Path certificate = application.getParent().resolve("online-trust.pem");
+        try {
+            Files.copy(trustFile, certificate);
+            run(List.of(tool("jar", windows), "--update", "--file", application.toString(),
+                    "-C", certificate.getParent().toString(), certificate.getFileName().toString()));
+            try (JarFile jar = new JarFile(application.toFile())) {
+                if (jar.getEntry(certificate.getFileName().toString()) == null) {
+                    throw new IOException("公开证书未写入安装包");
+                }
+            }
+        } finally {
+            Files.deleteIfExists(certificate);
+        }
+    }
+
+    private static String tool(String name, boolean windows) {
+        return Path.of(System.getProperty("java.home"), "bin", name + (windows ? ".exe" : "")).toString();
+    }
+
+    private static void run(List<String> command) throws Exception {
+        int exit = new ProcessBuilder(command).inheritIO().start().waitFor();
+        if (exit != 0) {
+            throw new IOException(Path.of(command.getFirst()).getFileName() + " 退出状态 " + exit);
+        }
+    }
+}
