@@ -51,6 +51,34 @@ jobs:
           }
       - name: Package installer
         run: java packaging/BuildInstaller.java
+      - name: Install and test Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem target/installers/*.msi | Select-Object -First 1
+          $log = Join-Path $env:RUNNER_TEMP 'coursechat-install.log'
+          $install = Start-Process msiexec.exe -Wait -PassThru -ArgumentList ('/i "{0}" /qn /norestart /l*v "{1}"' -f $msi.FullName, $log)
+          if ($install.ExitCode -ne 0) {
+            Get-Content -LiteralPath $log -Tail 70
+            throw "MSI install failed with status $($install.ExitCode)"
+          }
+          $roots = @(
+            (Join-Path $env:LOCALAPPDATA 'CourseChat'),
+            (Join-Path $env:LOCALAPPDATA 'Programs/CourseChat'),
+            (Join-Path $env:ProgramFiles 'CourseChat')
+          )
+          $app = $roots | Where-Object { Test-Path (Join-Path $_ 'runtime/bin/java.exe') } | Select-Object -First 1
+          if (-not $app) {
+            Get-Content -LiteralPath $log -Tail 70
+            throw 'Installed application runtime not found'
+          }
+          $classes = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'installer-check')
+          $data = Join-Path $env:RUNNER_TEMP 'installer-check-data'
+          $jars = Join-Path $app 'app/*'
+          javac --release 21 -cp $jars -d $classes.FullName packaging/InstallerSmoke.java
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $app 'runtime/bin/java.exe') "-Dqq.offline.directory=$data" -cp "$($classes.FullName);$jars" InstallerSmoke
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
