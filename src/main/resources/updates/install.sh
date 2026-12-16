@@ -3,9 +3,22 @@ set -euo pipefail
 
 work=$(dirname "$CHAT_OTA_FILE")
 mountpoint=
+image_attached=false
 replacement=
+incoming=
 old=
 parent_exited=false
+
+detach_image() {
+    if $image_attached; then
+        /usr/bin/hdiutil detach "$mountpoint" || return
+        image_attached=false
+    fi
+    if [[ -n "$mountpoint" ]]; then
+        /bin/rmdir "$mountpoint" || return
+        mountpoint=
+    fi
+}
 
 finish() {
     status=$?
@@ -14,10 +27,7 @@ finish() {
     if [[ -n "$old" && -d "$old" && ! -e "$CHAT_OTA_DESTINATION" ]]; then
         /bin/mv "$old" "$CHAT_OTA_DESTINATION"
     fi
-    if [[ -n "$mountpoint" ]]; then
-        /usr/bin/hdiutil detach "$mountpoint"
-        /bin/rmdir "$mountpoint"
-    fi
+    detach_image
     if [[ -n "$CHAT_OTA_SERVER" ]]; then
         /bin/rm -f "$CHAT_OTA_SERVER/server.stop"
     fi
@@ -33,7 +43,7 @@ finish() {
         else
             /usr/bin/printf 'failed\n' > "$CHAT_OTA_STATE/result.txt"
             if [[ -n "$old" && -d "$old" && -d "$CHAT_OTA_DESTINATION" ]] &&
-                    /bin/mv "$CHAT_OTA_DESTINATION" "$replacement/Chat.app" &&
+                    /bin/mv "$CHAT_OTA_DESTINATION" "$incoming" &&
                     /bin/mv "$old" "$CHAT_OTA_DESTINATION"; then
                 /usr/bin/open "$CHAT_OTA_DESTINATION"
             fi
@@ -68,14 +78,18 @@ fi
 
 actual=$(/usr/bin/shasum -a 256 "$CHAT_OTA_FILE")
 [[ "${actual%% *}" == "$CHAT_OTA_SHA256" ]]
-mountpoint=$(/usr/bin/mktemp -d "$work/mount.XXXXXX")
-/usr/bin/hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$CHAT_OTA_FILE"
+mountpoint="$work/update-media.noindex"
+/bin/mkdir "$mountpoint"
+/usr/bin/hdiutil attach -nobrowse -noautoopen -readonly -mountpoint "$mountpoint" "$CHAT_OTA_FILE"
+image_attached=true
 source="$mountpoint/Chat.app"
 plist="$source/Contents/Info.plist"
 [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist") == io.github.jiangnanzhang.chat ]]
 [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist") == "$CHAT_OTA_VERSION" ]]
 replacement=$(/usr/bin/mktemp -d "$(dirname "$CHAT_OTA_DESTINATION")/.Chat-update.XXXXXX")
-/usr/bin/ditto "$source" "$replacement/Chat.app"
-old="$replacement/previous.app"
+incoming="$replacement/incoming"
+old="$replacement/previous"
+/usr/bin/ditto "$source" "$incoming"
+detach_image
 /bin/mv "$CHAT_OTA_DESTINATION" "$old"
-/bin/mv "$replacement/Chat.app" "$CHAT_OTA_DESTINATION"
+/bin/mv "$incoming" "$CHAT_OTA_DESTINATION"

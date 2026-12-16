@@ -12,6 +12,8 @@ macOS 上，Chat 在后台时点击图标会切回原窗口，已在前台时再
 
 从支持 OTA 的安装包启动后，Chat 会在后台检查正式版。发现新版时，可以选择「更新并重启」或「稍后」。下载期间可以继续聊天，安装前需要关闭其他 Chat 窗口。安装保留离线数据，完成后会打开一个新的登录窗口。macOS 上请先把 Chat 拖到「应用程序」或其他可写位置再运行。
 
+macOS 上，从「应用程序」启动 Chat 会弹出已安装版本及更早版本的闲置 Chat 安装镜像，避免镜像里的应用出现在搜索结果中。
+
 登录后，也可以在左下角账号菜单选择「检查更新」。
 
 更新默认先访问 GitHub Releases，再尝试 `gh-proxy.com`、`gh.monlor.com`、`gh.996986.xyz`、`ghfast.top`。可用环境变量 `CHAT_UPDATE_MIRRORS` 按逗号分隔配置备用 HTTPS 站点，设为空字符串时只走直连。所有源都使用同一签名清单，安装前会验证 Ed25519 签名及安装包大小和 SHA-256。
@@ -26,6 +28,8 @@ java packaging/BuildInstaller.java
 ```
 
 产物在 `target/installers`。可通过环境变量 `CHAT_ONLINE_ENDPOINT` 覆盖默认的 `域名:端口`，通过 `CHAT_ONLINE_TRUST_PEM` 提供对应的公开信任证书文件。证书名称必须匹配实际域名。构建接受公开证书，服务端的密钥库和密码由部署者单独保管。项目内的公开证书用于当前默认服务端。
+
+macOS 使用 `--app-image` 生成的开发预览显示为 Chat Preview，使用单独的应用标识并关闭 OTA。
 
 OTA 试装工作流生成两个版本，使用一次性密钥和本地 HTTPS 源测试安装、重开和离线账号登录。正式构建默认使用 `packaging/update-public-key.txt`，试装工作流通过 `CHAT_UPDATE_PUBLIC_KEY` 覆盖。发行私钥保存在仓库外。
 

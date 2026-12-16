@@ -48,6 +48,8 @@ public class BuildInstaller {
         if (!windows && !(os.startsWith("mac") && "aarch64".equals(arch))) {
             throw new IllegalArgumentException("请使用 Windows x64 或 Apple 芯片 Mac 的本机 JDK");
         }
+        boolean macPreview = appImage && !windows;
+        String packageName = macPreview ? PRODUCT + " Preview" : PRODUCT;
         String endpoint = System.getenv().getOrDefault("CHAT_ONLINE_ENDPOINT", "").strip();
         if (!endpoint.isEmpty()) {
             if (!endpoint.matches("[a-zA-Z0-9.-]+:[0-9]{1,5}")) {
@@ -94,7 +96,7 @@ public class BuildInstaller {
             }
             List<String> command = new ArrayList<>(List.of(tool("jpackage", windows),
                     "--type", appImage ? "app-image" : windows ? "msi" : "dmg",
-                    "--name", PRODUCT, "--app-version", version, "--verbose",
+                    "--name", packageName, "--app-version", version, "--verbose",
                     "--icon", icon.toString(),
                     "--input", staging.toString(), "--dest", output.toString(),
                     "--main-jar", jarName, "--main-class", "chat.launch.DesktopMain",
@@ -104,7 +106,7 @@ public class BuildInstaller {
             if (!endpoint.isEmpty()) {
                 command.addAll(List.of("--java-options", "-Dchat.online.endpoint=" + endpoint));
             }
-            if (!updateKey.isEmpty()) {
+            if (!macPreview && !updateKey.isEmpty()) {
                 command.addAll(List.of("--java-options", "-Dchat.update.version=" + version,
                         "--java-options", "-Dchat.update.key=" + updateKey));
             }
@@ -113,7 +115,8 @@ public class BuildInstaller {
                         "--win-upgrade-uuid", "00cedb18-d723-48d9-a1c0-ef70a902bc73"));
             }
             if (!windows) {
-                command.addAll(List.of("--mac-package-identifier", "io.github.jiangnanzhang.chat"));
+                command.addAll(List.of("--mac-package-identifier",
+                        macPreview ? "io.github.jiangnanzhang.chat.preview" : "io.github.jiangnanzhang.chat"));
             }
             run(command);
         } finally {

@@ -12,6 +12,75 @@ static NSTimeInterval inactiveReopen;
 // Launch Services can deliver an unannotated reopen just after activating Chat.
 static const NSTimeInterval activationWindow = 0.3;
 
+static NSArray<NSDictionary *> *mountedDiskImages(void) {
+    NSTask *task = [[NSTask alloc] init];
+    task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/hdiutil"];
+    task.arguments = @[@"info", @"-plist"];
+    NSPipe *output = [NSPipe pipe];
+    task.standardOutput = output;
+    task.standardError = [NSFileHandle fileHandleWithNullDevice];
+    if (![task launchAndReturnError:NULL]) {
+        return @[];
+    }
+    NSData *data = [output.fileHandleForReading readDataToEndOfFile];
+    [task waitUntilExit];
+    if (task.terminationStatus != 0) {
+        return @[];
+    }
+    id info = [NSPropertyListSerialization propertyListWithData:data
+        options:NSPropertyListImmutable format:NULL error:NULL];
+    return [info isKindOfClass:NSDictionary.class] ? info[@"images"] : @[];
+}
+
+static NSString *finishedInstallerVolume(NSDictionary *image, NSString *installedVersion) {
+    if (![image[@"writeable"] isEqual:@NO]) {
+        return nil;
+    }
+    NSString *imageName = [image[@"image-path"] lastPathComponent];
+    for (NSDictionary *entity in image[@"system-entities"]) {
+        NSString *mountPoint = entity[@"mount-point"];
+        if (![mountPoint.stringByDeletingLastPathComponent isEqualToString:@"/Volumes"]) {
+            continue;
+        }
+        NSString *bundle = [mountPoint stringByAppendingPathComponent:@"Chat.app"];
+        NSBundle *installerApp = [NSBundle bundleWithPath:bundle];
+        NSString *version = [installerApp objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+        if ([installerApp.bundleIdentifier isEqualToString:@"io.github.jiangnanzhang.chat"]
+                && version.length > 0
+                && [imageName isEqualToString:[NSString stringWithFormat:@"Chat-%@.dmg", version]]
+                && [version compare:installedVersion options:NSNumericSearch] != NSOrderedDescending) {
+            return mountPoint;
+        }
+    }
+    return nil;
+}
+
+static void ejectFinishedInstallers(void) {
+    NSBundle *app = NSBundle.mainBundle;
+    NSString *bundle = app.bundlePath.stringByStandardizingPath;
+    NSString *userApplications = [NSHomeDirectory() stringByAppendingPathComponent:@"Applications/Chat.app"];
+    if (![bundle isEqualToString:@"/Applications/Chat.app"] && ![bundle isEqualToString:userApplications]) {
+        return;
+    }
+    NSString *version = [app objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    if (version.length == 0) {
+        return;
+    }
+    for (NSDictionary *image in mountedDiskImages()) {
+        NSString *volume = finishedInstallerVolume(image, version);
+        if (volume != nil) {
+            NSTask *detach = [[NSTask alloc] init];
+            detach.executableURL = [NSURL fileURLWithPath:@"/usr/bin/hdiutil"];
+            detach.arguments = @[@"detach", volume];
+            detach.standardOutput = [NSFileHandle fileHandleWithNullDevice];
+            detach.standardError = [NSFileHandle fileHandleWithNullDevice];
+            if ([detach launchAndReturnError:NULL]) {
+                [detach waitUntilExit];
+            }
+        }
+    }
+}
+
 @interface ChatReopenHandler : NSObject
 - (void)handleReopen:(NSAppleEventDescriptor *)event withReplyEvent:(NSAppleEventDescriptor *)reply;
 @end
@@ -65,6 +134,9 @@ JNIEXPORT void JNICALL Java_chat_client_MacReopen_attach(JNIEnv *env, jclass typ
     if (javaHandler == NULL) {
         return;
     }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        ejectFinishedInstallers();
+    });
     dispatch_async(dispatch_get_main_queue(), ^{
         static ChatReopenHandler *handler;
         handler = [[ChatReopenHandler alloc] init];
