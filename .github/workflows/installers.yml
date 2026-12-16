@@ -63,7 +63,7 @@ jobs:
             throw "MSI install failed with status $($install.ExitCode)"
           }
           $roots = @(
-            (Join-Path $env:LOCALAPPDATA 'Programs/Chat'),
+            (Join-Path $env:LOCALAPPDATA 'Chat'),
             (Join-Path $env:ProgramFiles 'Chat')
           )
           $app = $roots | Where-Object { Test-Path (Join-Path $_ 'runtime/bin/java.exe') } | Select-Object -First 1

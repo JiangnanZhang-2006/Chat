@@ -3,7 +3,7 @@
 课堂试装包覆盖 Windows x64 和 Apple 芯片 Mac。安装包带 Java 运行时、JavaFX、本地服务端和 H2。
 
 - 在线模式默认连接 `frp-shy.com:57439`，通过 TLS 验证服务端身份。在线账号和记录保存在服务端的 MySQL。
-- 在线连接失败时首页显示原因，自动进入离线模式。也可以在首页手动切换。离线服务使用本机回环地址，两份客户端可以同时用不同的本地账号聊天。离线数据独立保存在用户的应用数据目录，应用退出后记录仍在。macOS 的数据目录为 `~/Library/Application Support/Chat`，Windows 为 `%LOCALAPPDATA%/Chat`。
+- 在线连接失败时首页显示原因，自动进入离线模式。也可以在首页手动切换。离线服务使用本机回环地址，两份客户端可以同时用不同的本地账号聊天。离线数据独立保存在用户的应用数据目录，应用退出后记录仍在。macOS 的数据目录为 `~/Library/Application Support/Chat`，Windows 为 `%APPDATA%/Chat`。
 - 试装包没有正式分发签名。macOS 和 Windows 可能提示来源验证或受组织安装策略限制。
 
 ## 构建试装包

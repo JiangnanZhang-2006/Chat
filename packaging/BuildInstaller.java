@@ -61,7 +61,7 @@ public class BuildInstaller {
             }
             List<String> command = new ArrayList<>(List.of(tool("jpackage", windows),
                     "--type", appImage ? "app-image" : windows ? "msi" : "dmg",
-                    "--name", PRODUCT, "--app-version", APP_VERSION,
+                    "--name", PRODUCT, "--app-version", APP_VERSION, "--verbose",
                     "--input", staging.toString(), "--dest", output.toString(),
                     "--main-jar", JAR, "--main-class", "chat.launch.DesktopMain",
                     "--add-modules", "java.se,jdk.crypto.ec,jdk.unsupported,jdk.zipfs",
@@ -72,7 +72,6 @@ public class BuildInstaller {
             }
             if (windows && !appImage) {
                 command.addAll(List.of("--win-per-user-install", "--win-menu", "--win-shortcut",
-                        "--install-dir", "Programs\\Chat",
                         "--win-upgrade-uuid", "00cedb18-d723-48d9-a1c0-ef70a902bc73"));
             }
             if (!windows) {

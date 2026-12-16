@@ -16,10 +16,10 @@ public final class LocalState {
     public static Path directory() throws IOException {
         String home = System.getProperty("user.home");
         String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
-        String appData = System.getenv("LOCALAPPDATA");
+        String appData = System.getenv("APPDATA");
         Path base;
         if (os.startsWith("windows")) {
-            base = appData == null ? Path.of(home, "AppData", "Local") : Path.of(appData);
+            base = appData == null ? Path.of(home, "AppData", "Roaming") : Path.of(appData);
         } else if (os.startsWith("mac")) {
             base = Path.of(home, "Library", "Application Support");
         } else {
