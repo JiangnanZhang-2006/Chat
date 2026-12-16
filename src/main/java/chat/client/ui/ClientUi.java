@@ -104,7 +104,7 @@ public final class ClientUi implements ClientListener, ShellActions {
         try {
             endpoint = Endpoint.online(targetAddress);
         } catch (IllegalArgumentException ex) {
-            startOffline("在线地址未配置或格式有误");
+            startOffline("云端地址未配置或格式有误");
             return;
         }
         probe(endpoint, failure -> {
@@ -130,7 +130,7 @@ public final class ClientUi implements ClientListener, ShellActions {
                 ifCurrent(attempt, () -> {
                     authEndpoint = endpoint;
                     String switched = changedMode && !notice.isEmpty()
-                            ? notice + "，已切换到离线。" : initialNotice;
+                            ? notice + "，已切换到本地。" : initialNotice;
                     authView.showConnection(true, false, true, switched);
                 });
             } catch (IOException ex) {
@@ -193,7 +193,7 @@ public final class ClientUi implements ClientListener, ShellActions {
         timeout.setOnFinished(event -> {
             if (!leaving && attempt == connectionAttempt) {
                 connectionAttempt++;
-                onResult.accept("在线连接超时");
+                onResult.accept("云端连接超时");
             }
         });
         timeout.play();
@@ -202,7 +202,7 @@ public final class ClientUi implements ClientListener, ShellActions {
             try {
                 candidate.probe();
             } catch (IOException ex) {
-                failure = "在线连接失败";
+                failure = "云端连接失败";
                 for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
                     if (cause instanceof SSLException) {
                         failure = "服务器的 TLS 连接校验失败";
@@ -660,7 +660,7 @@ public final class ClientUi implements ClientListener, ShellActions {
         }
         boolean wasOffline = offline;
         authView.setTestingAddress(false);
-        startOffline(wasOffline ? "本地连接已断开，请重新登录" : "在线连接失败");
+        startOffline(wasOffline ? "本地连接已断开，请重新登录" : "云端连接失败");
         if (mainView != null) {
             resetToHome();
         }
@@ -951,7 +951,7 @@ public final class ClientUi implements ClientListener, ShellActions {
         }
         mainView = new MainView(this, selfName, color);
         mainStage = new Stage();
-        mainStage.setTitle("Chat · " + selfName + (offline ? " · 离线" : " · 在线"));
+        mainStage.setTitle("Chat · " + selfName + (offline ? " · 本地" : " · 云端"));
         mainStage.setScene(Styles.scene(mainView.root(), 1080, 720));
         mainStage.setOnCloseRequest(event -> {
             if (leaving) {

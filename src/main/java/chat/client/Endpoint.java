@@ -23,13 +23,13 @@ public record Endpoint(String host, int port, boolean tls, String localToken) {
 
     public static Endpoint online(String address) {
         if (address == null || address.isBlank()) {
-            throw new IllegalArgumentException("请填写在线服务器地址");
+            throw new IllegalArgumentException("请填写云端服务器地址");
         }
         URI uri = URI.create("chat://" + address.strip());
         if (uri.getHost() == null || uri.getUserInfo() != null || !uri.getRawPath().isEmpty()
                 || uri.getRawQuery() != null || uri.getRawFragment() != null
                 || uri.getPort() == 0 || uri.getPort() > 65535) {
-            throw new IllegalArgumentException("在线地址须使用域名或 IP，端口可写在地址后");
+            throw new IllegalArgumentException("云端地址须使用域名或 IP，端口可写在地址后");
         }
         return new Endpoint(uri.getHost(), uri.getPort() < 0 ? Wire.PORT : uri.getPort(), true, "");
     }
@@ -97,7 +97,7 @@ public record Endpoint(String host, int port, boolean tls, String localToken) {
                 trust.setCertificateEntry("classroom-" + index++, certificate);
             }
             if (index == 0) {
-                throw new GeneralSecurityException("在线信任证书为空");
+                throw new GeneralSecurityException("云端信任证书为空");
             }
             TrustManagerFactory managers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
             managers.init(trust);

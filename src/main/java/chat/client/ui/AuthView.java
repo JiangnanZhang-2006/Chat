@@ -103,7 +103,7 @@ final class AuthView {
         restoreAddress.setOnAction(event -> onRestoreAddress.run());
         HBox addressActions = new HBox(12, useAddress, restoreAddress);
         addressActions.setAlignment(Pos.CENTER_LEFT);
-        settingsPanel = new VBox(10, field("在线服务器", address), addressNotice, addressActions);
+        settingsPanel = new VBox(10, field("云端服务器", address), addressNotice, addressActions);
         settingsPanel.getStyleClass().add("auth-settings");
         visibleWhenManaged(settingsPanel);
         settingsPanel.setVisible(false);
@@ -191,11 +191,11 @@ final class AuthView {
         this.ready = ready;
         String appearance = connecting ? "pending" : !ready ? "unavailable" : offline ? "local" : "online";
         if (connecting) {
-            state.setText(offline ? "正在启动离线服务" : "正在连接");
+            state.setText(offline ? "正在启动本地服务" : "正在连接云端");
         } else if (ready) {
-            state.setText(offline ? "离线" : "在线");
+            state.setText(offline ? "本地" : "云端");
         } else {
-            state.setText(offline ? "离线服务不可用" : "在线不可用");
+            state.setText(offline ? "本地服务不可用" : "云端服务不可用");
         }
         signal.getStyleClass().setAll("auth-signal", appearance);
         setNotice(connectionNotice, message, !connecting && !ready);
@@ -306,12 +306,12 @@ final class AuthView {
     private void refreshActions() {
         String action = registering ? "注册" : "登录";
         submit.setText(submitting ? (registering ? "注册中…" : "登录中…")
-                : offline ? "离线" + action : action);
+                : offline ? "本地" + action : action);
         submit.setDisable(!canSubmit());
         changeForm.setDisable(submitting);
         username.setDisable(submitting);
         password.setDisable(submitting);
-        changeMode.setText(offline ? "切换到在线" : "切换到离线");
+        changeMode.setText(offline ? "切换到云端" : "切换到本地");
         changeMode.setDisable(submitting || testingAddress);
         retry.setVisible(offline && !connecting && !ready);
         retry.setDisable(submitting || testingAddress);
