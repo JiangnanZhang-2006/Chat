@@ -9,7 +9,7 @@ import java.util.jar.JarFile;
 
 public class BuildInstaller {
     private static final String PRODUCT = "Chat";
-    private static final String APP_VERSION = "1.0.2";
+    private static final String APP_VERSION = "1.0.3";
     private static final String JAR = "chat-" + APP_VERSION + ".jar";
 
     public static void main(String[] args) throws Exception {
@@ -46,7 +46,7 @@ public class BuildInstaller {
             if (!windows) {
                 Path include = Path.of(System.getProperty("java.home"), "include");
                 run(List.of("xcrun", "--sdk", "macosx", "clang", "-dynamiclib", "-fobjc-arc",
-                        "-mmacosx-version-min=11.0", "-framework", "Foundation",
+                        "-mmacosx-version-min=11.0", "-framework", "AppKit",
                         "-I" + include, "-I" + include.resolve("darwin"),
                         "packaging/macos/ReopenHandler.m", "-o", staging.resolve("libchat-reopen.dylib").toString()));
             }
