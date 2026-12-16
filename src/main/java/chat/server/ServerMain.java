@@ -14,12 +14,12 @@ import java.net.SocketTimeoutException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
-import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 public final class ServerMain {
@@ -29,24 +29,21 @@ public final class ServerMain {
     }
 
     public static void main(String[] args) throws Exception {
-        Database database;
-        try {
-            database = Database.open();
-            database.initSchema();
-        } catch (SQLException ex) {
-            System.err.println(Database.errorLine(ex));
-            System.exit(1);
+        if (args.length == 1 && "--init-db".equals(args[0])) {
+            Database.open(true).initSchema();
             return;
         }
-        try (ServerSocket server = args.length == 0 ? new ServerSocket(Wire.PORT) : tlsListener(args)) {
+        if (args.length != 2 || !"--tls".equals(args[0])) {
+            throw new IllegalArgumentException("用法：chat.server.ServerMain --tls <PKCS12 密钥库路径> 或 --init-db");
+        }
+        Database database = Database.open(false);
+        database.requireCurrentSchema();
+        try (ServerSocket server = tlsListener(Path.of(args[1]))) {
             serve(server, database, null);
         }
     }
 
-    private static ServerSocket tlsListener(String[] args) throws Exception {
-        if (args.length != 2 || !"--tls".equals(args[0])) {
-            throw new IllegalArgumentException("用法：chat.server.ServerMain --tls <PKCS12 密钥库路径>");
-        }
+    private static ServerSocket tlsListener(Path keyStore) throws Exception {
         String configuredPassword = System.getenv("CHAT_TLS_KEYSTORE_PASSWORD");
         if (configuredPassword == null || configuredPassword.isEmpty()) {
             throw new IllegalArgumentException("请设置 CHAT_TLS_KEYSTORE_PASSWORD");
@@ -54,7 +51,7 @@ public final class ServerMain {
         char[] password = configuredPassword.toCharArray();
         try {
             KeyStore keys = KeyStore.getInstance("PKCS12");
-            try (var input = Files.newInputStream(Path.of(args[1]))) {
+            try (var input = Files.newInputStream(keyStore)) {
                 keys.load(input, password);
             }
             KeyManagerFactory factory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
@@ -74,16 +71,24 @@ public final class ServerMain {
 
     static void serve(ServerSocket server, Database database, String localToken, BooleanSupplier stopWhenIdle)
             throws IOException {
-        ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2, task -> {
+        int maxConnections = Integer.getInteger("chat.server.maxConnections", 128);
+        if (maxConnections < 1) {
+            throw new IllegalArgumentException("chat.server.maxConnections 须大于 0");
+        }
+        var scheduler = new ScheduledThreadPoolExecutor(2, task -> {
             Thread thread = new Thread(task, "chat-ping");
             thread.setDaemon(true);
             return thread;
         });
+        scheduler.setRemoveOnCancelPolicy(true);
+        var loginTimeouts = new ScheduledThreadPoolExecutor(1, Thread.ofVirtual().name("chat-login-timeout").factory());
+        loginTimeouts.setRemoveOnCancelPolicy(true);
         OnlineTable online = new OnlineTable();
         FileHub files = new FileHub(online);
         Router router = new Router(database, online, files, scheduler);
         files.setLog(router::onFileStatus);
-        AtomicInteger active = new AtomicInteger();
+        var clients = ConcurrentHashMap.<Socket>newKeySet();
+        var workers = Executors.newVirtualThreadPerTaskExecutor();
         long lastAccepted = System.nanoTime();
         if (localToken != null) {
             server.setSoTimeout(1000);
@@ -94,24 +99,40 @@ public final class ServerMain {
                 try {
                     socket = server.accept();
                 } catch (SocketTimeoutException ex) {
-                    if (active.get() == 0 && (stopWhenIdle.getAsBoolean()
+                    if (clients.isEmpty() && (stopWhenIdle.getAsBoolean()
                             || System.nanoTime() - lastAccepted >= IDLE_NANOS)) {
                         return;
                     }
                     continue;
                 }
+                if (clients.size() >= maxConnections) {
+                    ConnectionWorker.closeSocket(socket);
+                    continue;
+                }
                 lastAccepted = System.nanoTime();
-                active.incrementAndGet();
-                Thread.startVirtualThread(() -> {
+                clients.add(socket);
+                workers.execute(() -> {
                     try {
-                        new ConnectionWorker(socket, router, localToken).run();
+                        new ConnectionWorker(socket, router, localToken, loginTimeouts).run();
                     } finally {
-                        active.decrementAndGet();
+                        clients.remove(socket);
                     }
                 });
             }
         } finally {
-            scheduler.shutdownNow();
+            workers.shutdown();
+            clients.forEach(ConnectionWorker::closeSocket);
+            try {
+                if (!workers.awaitTermination(5, TimeUnit.SECONDS)) {
+                    workers.shutdownNow();
+                }
+            } catch (InterruptedException ex) {
+                workers.shutdownNow();
+                Thread.currentThread().interrupt();
+            } finally {
+                scheduler.shutdownNow();
+                loginTimeouts.shutdownNow();
+            }
         }
     }
 }

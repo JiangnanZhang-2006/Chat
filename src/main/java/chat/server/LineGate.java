@@ -4,8 +4,10 @@ import java.io.IOException;
 import java.io.InputStream;
 
 final class LineGate extends InputStream {
+    private static final int MAX_LINE_BYTES = 1024 * 1024;
     private final InputStream in;
     private volatile boolean raw;
+    private int lineBytes;
 
     LineGate(InputStream in) {
         this.in = in;
@@ -17,12 +19,15 @@ final class LineGate extends InputStream {
 
     @Override
     public int read() throws IOException {
-        byte[] one = new byte[1];
-        int n = read(one, 0, 1);
-        if (n < 0) {
-            return -1;
+        int one = in.read();
+        if (!raw && one >= 0) {
+            if (one == '\n') {
+                lineBytes = 0;
+            } else if (++lineBytes > MAX_LINE_BYTES) {
+                throw new IOException("消息超过长度限制");
+            }
         }
-        return one[0] & 0xff;
+        return one;
     }
 
     @Override
@@ -35,7 +40,7 @@ final class LineGate extends InputStream {
         }
         int count = 0;
         while (count < len) {
-            int one = in.read();
+            int one = read();
             if (one < 0) {
                 return count == 0 ? -1 : count;
             }

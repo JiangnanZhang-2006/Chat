@@ -24,6 +24,48 @@ class OfflineServerTest {
     Path data;
 
     @Test
+    void repeatedLoginFailuresAreLimitedAcrossConnections() throws Exception {
+        Database database = Database.offline(data);
+        database.initSchema();
+        assertEquals(Database.RegisterStatus.CREATED, database.register("Original", "trial-only"));
+        assertEquals(Database.RegisterStatus.CREATED, database.register("Other", "trial-only"));
+        try (TestServer service = new TestServer(database); Peer one = service.connect(); Peer two = service.connect()) {
+            for (int attempt = 0; attempt < 5; attempt++) {
+                one.send(Msg.of("login").put("username", "original").put("password", "wrong"));
+                assertFalse(one.until("login_result").bool("ok"));
+            }
+            two.send(Msg.of("login").put("username", "Original").put("password", "trial-only"));
+            assertFalse(two.until("login_result").bool("ok"));
+            two.login("Other");
+        }
+    }
+
+    @Test
+    void onlineEntryPointRejectsPlainTcp() {
+        assertThrows(IllegalArgumentException.class, () -> ServerMain.main(new String[0]));
+    }
+
+    @Test
+    void connectionsAboveConfiguredLimitAreClosed() throws Exception {
+        Database database = Database.offline(data);
+        database.initSchema();
+        String property = "chat.server.maxConnections";
+        String before = System.setProperty(property, "1");
+        try (TestServer service = new TestServer(database); Peer accepted = service.connect();
+             Socket excess = new Socket("127.0.0.1", service.server.getLocalPort())) {
+            excess.setSoTimeout(5000);
+            assertEquals(-1, excess.getInputStream().read());
+            accepted.registerAndLogin("Original");
+        } finally {
+            if (before == null) {
+                System.clearProperty(property);
+            } else {
+                System.setProperty(property, before);
+            }
+        }
+    }
+
+    @Test
     void twoClientsCanChatAndReadTheirHistoryAfterRestart() throws Exception {
         Database offline = Database.offline(data);
         offline.initSchema();

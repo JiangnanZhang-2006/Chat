@@ -32,6 +32,7 @@ final class Router {
     private final FileHub files;
     private final GroupHub groups;
     private final ScheduledExecutorService scheduler;
+    private final AuthenticationLimits authentication = new AuthenticationLimits();
     private final PendingIds recallAhead = new PendingIds();
     private final PendingIds hideAhead = new PendingIds();
 
@@ -138,7 +139,16 @@ final class Router {
     }
 
     private void register(Session session, Msg msg) throws SQLException, IOException {
-        Database.RegisterStatus status = database.register(msg.str("username"), msg.str("password"));
+        if (!authentication.tryStart("register")) {
+            authenticationBusy(session, "register_result");
+            return;
+        }
+        Database.RegisterStatus status;
+        try {
+            status = database.register(msg.str("username"), msg.str("password"));
+        } finally {
+            authentication.finish();
+        }
         boolean ok = status == Database.RegisterStatus.CREATED;
         String message = switch (status) {
             case EMPTY -> "用户名不能为空";
@@ -149,11 +159,23 @@ final class Router {
     }
 
     private void login(Session session, Msg msg) throws SQLException, IOException {
-        String username = database.authenticate(msg.str("username"), msg.str("password"));
+        if (!authentication.tryStart("login")) {
+            authenticationBusy(session, "login_result");
+            return;
+        }
+        String username;
+        try {
+            username = database.authenticate(msg.str("username"), msg.str("password"), authentication::allowAccount);
+            if (username != null) {
+                authentication.resetAccount(username);
+            }
+        } finally {
+            authentication.finish();
+        }
         if (username == null) {
             Wire.send(session.out(), Msg.of("login_result")
                     .put("ok", false)
-                    .put("message", "用户名或密码错误"));
+                    .put("message", "用户名或密码错误，请核对后稍后重试"));
             return;
         }
         String previousName = session.username();
@@ -176,8 +198,26 @@ final class Router {
     }
 
     private void password(Session session, Msg msg) throws SQLException, IOException {
-        Database.PasswordStatus status = database.changePassword(
-                session.username(), msg.str("oldPassword"), msg.str("newPassword"));
+        if (!authentication.tryStart("password")) {
+            authenticationBusy(session, "password_result");
+            return;
+        }
+        Database.PasswordStatus status = null;
+        try {
+            String username = session.username();
+            if (authentication.allowAccount(username)) {
+                status = database.changePassword(username, msg.str("oldPassword"), msg.str("newPassword"));
+                if (status == Database.PasswordStatus.CHANGED) {
+                    authentication.resetAccount(username);
+                }
+            }
+        } finally {
+            authentication.finish();
+        }
+        if (status == null) {
+            authenticationBusy(session, "password_result");
+            return;
+        }
         String message = switch (status) {
             case EMPTY -> "新密码不能为空";
             case WRONG -> "原密码错误";
@@ -186,6 +226,10 @@ final class Router {
         Wire.send(session.out(), Msg.of("password_result")
                 .put("ok", status == Database.PasswordStatus.CHANGED)
                 .put("message", message));
+    }
+
+    private void authenticationBusy(Session session, String response) throws IOException {
+        Wire.send(session.out(), Msg.of(response).put("ok", false).put("message", "操作过于频繁，请稍后重试"));
     }
 
     private void avatarSet(Session session, Msg msg) throws SQLException, IOException {

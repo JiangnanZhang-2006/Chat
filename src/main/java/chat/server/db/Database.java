@@ -10,9 +10,8 @@ import chat.protocol.Quote;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -25,8 +24,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.Properties;
+import java.util.function.Predicate;
 
 public final class Database {
+    private static final int PASSWORD_COLUMN_SIZE = 255;
+
     public enum RegisterStatus {
         EMPTY,
         TAKEN,
@@ -80,15 +82,13 @@ public final class Database {
         this.password = password;
     }
 
-    public static Database open() throws SQLException {
+    public static Database open(boolean migration) throws SQLException {
         Properties properties = new Properties();
         String path = System.getProperty("chat.db.config");
-        try (InputStream in = path == null
-                ? Database.class.getClassLoader().getResourceAsStream("db.properties")
-                : java.nio.file.Files.newInputStream(Path.of(path))) {
-            if (in == null) {
-                throw new SQLException("db.properties");
-            }
+        if (path == null || path.isBlank()) {
+            throw new SQLException("请用 -Dchat.db.config 指定服务端数据库配置");
+        }
+        try (InputStream in = Files.newInputStream(Path.of(path))) {
             properties.load(in);
         } catch (IOException ex) {
             throw new SQLException(ex);
@@ -96,8 +96,12 @@ public final class Database {
         String url = properties.getProperty("url");
         String user = properties.getProperty("user");
         String password = properties.getProperty("password");
-        if (url == null || user == null || password == null) {
-            throw new SQLException("db.properties");
+        if (url == null || !url.startsWith("jdbc:mysql://") || user == null || user.isBlank()
+                || password == null || password.isBlank()) {
+            throw new SQLException("数据库配置须包含 MySQL URL、用户名和非空密码");
+        }
+        if (!migration && "root".equalsIgnoreCase(user.strip())) {
+            throw new SQLException("在线服务须使用独立的 MySQL 应用账号");
         }
         return new Database(url, user, password);
     }
@@ -161,7 +165,7 @@ public final class Database {
             try (PreparedStatement statement = connection.prepareStatement(
                     "INSERT INTO user (username, password, avatar_color) VALUES (?, ?, ?)")) {
                 statement.setString(1, username);
-                statement.setString(2, sha1(password));
+                statement.setString(2, PasswordHash.create(password));
                 statement.setString(3, AvatarColors.pick());
                 statement.executeUpdate();
             } catch (SQLException ex) {
@@ -175,22 +179,37 @@ public final class Database {
     }
 
     public String authenticate(String username, String password) throws SQLException {
-        if (username == null) {
-            username = "";
+        return authenticate(username, password, account -> true);
+    }
+
+    public String authenticate(String username, String password, Predicate<String> allowAccount) throws SQLException {
+        String supplied = password == null ? "" : password;
+        Credential credential = credential(username);
+        if (credential == null || !allowAccount.test(credential.username())
+                || !PasswordHash.matches(supplied, credential.hash())) {
+            return null;
         }
-        if (password == null) {
-            password = "";
+        if (!PasswordHash.legacy(credential.hash())
+                || replacePassword(credential, PasswordHash.create(supplied))) {
+            return credential.username();
+        }
+        // A concurrent login or password change may have replaced the legacy hash.
+        Credential latest = credential(credential.username());
+        return latest != null && PasswordHash.matches(supplied, latest.hash()) ? latest.username() : null;
+    }
+
+    private record Credential(String username, String hash) {}
+
+    private Credential credential(String username) throws SQLException {
+        if (username == null || username.isEmpty()) {
+            return null;
         }
         try (Connection connection = connect();
              PreparedStatement statement = connection.prepareStatement(
-                     "SELECT username FROM user WHERE username = ? AND password = ?")) {
+                     "SELECT username, password FROM user WHERE username = ?")) {
             statement.setString(1, username);
-            statement.setString(2, sha1(password));
             try (ResultSet rs = statement.executeQuery()) {
-                if (!rs.next()) {
-                    return null;
-                }
-                return rs.getString("username");
+                return rs.next() ? new Credential(rs.getString("username"), rs.getString("password")) : null;
             }
         }
     }
@@ -199,19 +218,31 @@ public final class Database {
         if (newPassword == null || newPassword.trim().isEmpty()) {
             return PasswordStatus.EMPTY;
         }
-        if (oldPassword == null) {
-            oldPassword = "";
+        String supplied = oldPassword == null ? "" : oldPassword;
+        Credential credential = credential(username);
+        if (credential == null || !PasswordHash.matches(supplied, credential.hash())) {
+            return PasswordStatus.WRONG;
         }
+        String replacement = PasswordHash.create(newPassword);
+        if (replacePassword(credential, replacement)) {
+            return PasswordStatus.CHANGED;
+        }
+        Credential latest = credential(credential.username());
+        return latest != null && PasswordHash.matches(supplied, latest.hash())
+                && replacePassword(latest, replacement) ? PasswordStatus.CHANGED : PasswordStatus.WRONG;
+    }
+
+    private boolean replacePassword(Credential credential, String replacement) throws SQLException {
+        // The password column may use a case-insensitive collation. Compare the exact stored bytes.
+        String binary = url.startsWith("jdbc:h2:") ? "VARBINARY(255)" : "BINARY";
         try (Connection connection = connect();
              PreparedStatement statement = connection.prepareStatement(
-                     "UPDATE user SET password = ? WHERE username = ? AND password = ?")) {
-            statement.setString(1, sha1(newPassword));
-            statement.setString(2, username);
-            statement.setString(3, sha1(oldPassword));
-            if (statement.executeUpdate() == 0) {
-                return PasswordStatus.WRONG;
-            }
-            return PasswordStatus.CHANGED;
+                     "UPDATE user SET password = ? WHERE username = ? AND CAST(password AS " + binary
+                             + ") = CAST(? AS " + binary + ")")) {
+            statement.setString(1, replacement);
+            statement.setString(2, credential.username());
+            statement.setString(3, credential.hash());
+            return statement.executeUpdate() == 1;
         }
     }
 
@@ -599,7 +630,27 @@ public final class Database {
         }
     }
 
+    public void requireCurrentSchema() throws SQLException {
+        try (Connection connection = connect()) {
+            if (passwordColumnSize(connection) < PASSWORD_COLUMN_SIZE) {
+                throw new SQLException("请先以迁移账号运行 ServerMain --init-db");
+            }
+        }
+    }
+
+    private static int passwordColumnSize(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             ResultSet result = statement.executeQuery("SELECT password FROM user WHERE 1 = 0")) {
+            return result.getMetaData().getPrecision(1);
+        }
+    }
+
     private void migrate(Connection connection) throws SQLException {
+        if (passwordColumnSize(connection) < PASSWORD_COLUMN_SIZE) {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("ALTER TABLE user MODIFY COLUMN password VARCHAR(255) NOT NULL");
+            }
+        }
         addColumn(connection, "ALTER TABLE user ADD COLUMN avatar_color CHAR(7) NULL");
         addColumn(connection, "ALTER TABLE user ADD COLUMN avatar_mime VARCHAR(64) NULL");
         addColumn(connection, "ALTER TABLE user ADD COLUMN avatar_bytes MEDIUMBLOB NULL");
@@ -983,17 +1034,4 @@ public final class Database {
         return ex.getErrorCode() == 1062 || "23505".equals(ex.getSQLState());
     }
 
-    // 当前这台 MySQL 没有 SHA1()，结果仍是它原来的 40 位小写十六进制。
-    private static String sha1(String text) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-1").digest(text.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder(digest.length * 2);
-            for (byte value : digest) {
-                hex.append(String.format("%02x", value));
-            }
-            return hex.toString();
-        } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
-    }
 }

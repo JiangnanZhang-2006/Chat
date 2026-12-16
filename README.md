@@ -43,16 +43,27 @@ java packaging/SignUpdate.java sign-digests 1.0.7 /path/to/release-digests.txt /
 
 ## 运行在线服务端
 
-服务端电脑需要 JDK 21、MySQL 和 SakuraLauncher。配置 MySQL 连接时可通过 JVM 属性 `chat.db.config` 指向仓库外的配置文件，默认设置位于 `src/main/resources/db.properties`。数据库为 `QQ` 时可在首次运行创建缺失的表。
+服务端电脑需要 JDK 21、MySQL 和 SakuraLauncher。用 JVM 属性 `chat.db.config` 指向仓库外的配置文件，里面填写 `url`、`user`、`password`。MySQL 只监听本机或受保护的内网地址。为在线进程创建专用账号，在 Chat 的库上仅授予 `SELECT`、`INSERT`、`UPDATE`、`DELETE`。配置文件和密钥库只向服务端运行账号开放。
 
-在 macOS 从源码构建后启动服务端：
+首次部署时，用有建表和修改表权限的迁移账号初始化。已有部署升级时，先停止在线服务并备份数据库，再执行同一个迁移命令。迁移命令使用独立的数据库配置文件：
+
+```sh
+java -Dchat.db.config=/path/to/db-migration.properties -cp 'target/chat-1.0.6.jar:target/dependency/*' \
+  chat.server.ServerMain --init-db
+```
+
+迁移会扩宽密码列并保留旧账号。新注册和改密使用带独立随机盐的 Argon2id。旧密码在成功验证后自动重新哈希。部署新版后，旧服务端无法识别已升级的密码哈希，回滚前需考虑数据库备份和迁移后的数据。
+
+设置 `CHAT_TLS_KEYSTORE_PASSWORD` 后，用低权限应用账号的配置启动：
 
 ```sh
 java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.7.jar:target/dependency/*' \
   chat.server.ServerMain --tls /path/to/online.p12
 ```
 
-进程运行前设置环境变量 `CHAT_TLS_KEYSTORE_PASSWORD`。该模式在 `127.0.0.1:6767` 监听 TLS。樱花隧道使用 TCP 转发到这个地址，本地和远程各用一个端口即可，聊天和文件连接共用它。公开地址写入客户端，密钥库留在服务端电脑。未带 `--tls` 的开发启动方式延续原有的普通 TCP 行为，公网环境使用 TLS 模式。
+在线入口在 `127.0.0.1:6767` 监听 TLS。樱花隧道只配置这一条 TCP 转发，聊天和文件连接共用它。部署时核对服务端防火墙和隧道转发列表，MySQL 与管理端口不走公网隧道。若隧道提供接入限流、访问白名单或 DDoS 防护，在公网入口设置。普通 TCP 的离线服务仍由桌面端在回环地址启动，并使用本地令牌认证。
+
+服务端默认最多同时接受 128 个连接，可通过 `-Dchat.server.maxConnections` 调整。在线未登录的聊天连接有 30 秒时限。登录、注册和改密分别有全局频率限制，密码验证同时最多处理 4 个请求。同一账号 1 分钟内最多尝试 5 次密码验证，成功后重置计数。通过隧道转发时，账号限流仍然有效。
 
 ## 本地开发
 
