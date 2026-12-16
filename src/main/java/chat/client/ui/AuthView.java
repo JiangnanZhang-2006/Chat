@@ -19,9 +19,12 @@ import javafx.scene.layout.VBox;
 import javafx.scene.shape.Circle;
 import javafx.scene.shape.Line;
 import javafx.scene.shape.Shape;
+import javafx.stage.Screen;
+import javafx.stage.Stage;
 
 final class AuthView {
     private final StackPane root;
+    private final StackPane center;
     private final ScrollPane scroll;
     private final Label heading = new Label("登录");
     private final Label state = new Label();
@@ -47,6 +50,7 @@ final class AuthView {
     private boolean ready;
     private boolean testingAddress;
     private boolean submitting;
+    private double settingsHeightAdded;
 
     AuthView(String initialAddress, Runnable onSubmit, Runnable onMode, Runnable onRetry,
              Runnable onUseAddress, Runnable onRestoreAddress) {
@@ -120,7 +124,7 @@ final class AuthView {
         content.setMinHeight(Region.USE_PREF_SIZE);
         content.setFillWidth(true);
 
-        StackPane center = new StackPane(content);
+        center = new StackPane(content);
         center.getStyleClass().add("auth-center");
         center.setMinHeight(Region.USE_PREF_SIZE);
         scroll = new ScrollPane(center);
@@ -256,10 +260,15 @@ final class AuthView {
 
     private void toggleSettings() {
         boolean expanded = !settingsPanel.isVisible();
+        double width = scroll.getViewportBounds().getWidth();
+        double previousContentHeight = expanded ? center.prefHeight(width) : 0;
         settingsPanel.setVisible(expanded);
         settings.setText(expanded ? "收起连接设置" : "连接设置");
         if (expanded) {
-            root.getStyleClass().add("auth-settings-open");
+            root.applyCss();
+        }
+        resizeForSettings(expanded, expanded ? center.prefHeight(width) - previousContentHeight : 0);
+        if (expanded) {
             if (!address.isDisabled()) {
                 address.requestFocus();
             }
@@ -269,8 +278,28 @@ final class AuthView {
                 }
             });
         } else {
-            root.getStyleClass().remove("auth-settings-open");
             scroll.setVvalue(0);
+        }
+    }
+
+    private void resizeForSettings(boolean expanded, double contentGrowth) {
+        if (root.getScene() == null || !(root.getScene().getWindow() instanceof Stage stage)
+                || !stage.isShowing() || stage.isMaximized() || stage.isFullScreen()) {
+            settingsHeightAdded = 0;
+            return;
+        }
+        double height = stage.getHeight();
+        if (expanded) {
+            Screen screen = Screen.getScreensForRectangle(stage.getX() + stage.getWidth() / 2, stage.getY(), 1, 1)
+                    .stream().findFirst().orElse(Screen.getPrimary());
+            double maxHeight = Math.min(stage.getMaxHeight(), screen.getVisualBounds().getMaxY() - stage.getY());
+            settingsHeightAdded = Math.max(0, Math.min(Math.ceil(contentGrowth), maxHeight - height));
+            if (settingsHeightAdded > 0) {
+                stage.setHeight(height + settingsHeightAdded);
+            }
+        } else if (settingsHeightAdded > 0) {
+            stage.setHeight(Math.max(stage.getMinHeight(), height - settingsHeightAdded));
+            settingsHeightAdded = 0;
         }
     }
 
