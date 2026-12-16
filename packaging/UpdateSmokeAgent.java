@@ -16,6 +16,8 @@ import java.util.prefs.Preferences;
 import java.util.prefs.PreferencesFactory;
 
 public final class UpdateSmokeAgent {
+    private static Window updateOwner;
+
     public static final class TestPreferences implements PreferencesFactory {
         private final Preferences root = new Node(null, "");
 
@@ -98,8 +100,8 @@ public final class UpdateSmokeAgent {
                 return;
             }
             if (windows.size() > 1) {
-                Stage other = windows.getLast();
-                other.fireEvent(new WindowEvent(other, WindowEvent.WINDOW_CLOSE_REQUEST));
+                windows.stream().filter(window -> window != updateOwner).findFirst()
+                        .ifPresent(other -> other.fireEvent(new WindowEvent(other, WindowEvent.WINDOW_CLOSE_REQUEST)));
             }
         }
         if (!"first".equals(role)) {
@@ -111,6 +113,7 @@ public final class UpdateSmokeAgent {
                     if (dialog.lookupButton(type) instanceof Button button) {
                         String text = button.getText();
                         if ("继续安装".equals(text)) {
+                            updateOwner = ((Stage) window).getOwner();
                             Files.writeString(trial.resolve("waiting-for-windows"), "yes");
                             if (Files.exists(trial.resolve("continue"))) {
                                 button.fire();

@@ -82,18 +82,20 @@ public final class DesktopUpdates {
             return;
         }
         var update = new ButtonType("更新并重启", ButtonBar.ButtonData.OK_DONE);
-        Alert dialog = dialog("Chat " + release.version() + " 已发布", update, LATER);
+        Window owner = owner(null);
+        Alert dialog = dialog(owner, "Chat " + release.version() + " 已发布", update, LATER);
         dialog.setOnHidden(event -> {
             if (update.equals(dialog.getResult())) {
-                download(feed, release);
+                download(owner, feed, release);
             }
         });
         dialog.show();
     }
 
-    private static void download(UpdateFeed feed, UpdateRelease release) {
-        var progress = dialog("正在下载并验证更新，其他窗口可以继续使用。", ButtonType.CLOSE);
+    private static void download(Window owner, UpdateFeed feed, UpdateRelease release) {
+        var progress = dialog(owner, "正在下载并验证更新，其他窗口可以继续使用。", ButtonType.CLOSE);
         progress.setGraphic(new ProgressIndicator());
+        progress.getDialogPane().lookupButton(ButtonType.CLOSE).setVisible(false);
         progress.setOnCloseRequest(event -> event.consume());
         progress.show();
         Thread.startVirtualThread(() -> {
@@ -105,7 +107,7 @@ public final class DesktopUpdates {
                 Platform.runLater(() -> {
                     progress.setOnCloseRequest(null);
                     progress.close();
-                    install(release, verified);
+                    install(owner, release, verified);
                 });
             } catch (IOException ex) {
                 discard(file);
@@ -118,14 +120,14 @@ public final class DesktopUpdates {
         });
     }
 
-    private static void install(UpdateRelease release, Path file) {
+    private static void install(Window owner, UpdateRelease release, Path file) {
         int count = windows().size();
         if (count == 0) {
             discard(file);
             return;
         }
         if (count > 1) {
-            awaitOtherWindows(release, file);
+            awaitOtherWindows(owner, release, file);
             return;
         }
         installing = true;
@@ -137,7 +139,7 @@ public final class DesktopUpdates {
                 } else {
                     Platform.runLater(() -> {
                         resume();
-                        awaitOtherWindows(release, file);
+                        awaitOtherWindows(owner, release, file);
                     });
                 }
             } catch (IOException | RuntimeException ex) {
@@ -151,16 +153,17 @@ public final class DesktopUpdates {
         });
     }
 
-    private static void awaitOtherWindows(UpdateRelease release, Path file) {
+    private static void awaitOtherWindows(Window previousOwner, UpdateRelease release, Path file) {
         if (windows().isEmpty()) {
             discard(file);
             return;
         }
         var continueButton = new ButtonType("继续安装", ButtonBar.ButtonData.OK_DONE);
-        Alert dialog = dialog("请先关闭其他 Chat 窗口，再继续安装。", continueButton, LATER);
+        Window owner = owner(previousOwner);
+        Alert dialog = dialog(owner, "请保留当前窗口，关闭其他 Chat 窗口后继续安装。", continueButton, LATER);
         dialog.setOnHidden(event -> {
             if (continueButton.equals(dialog.getResult())) {
-                install(release, file);
+                install(owner, release, file);
             } else {
                 discard(file);
             }
@@ -178,18 +181,23 @@ public final class DesktopUpdates {
 
     private static void notice(String message) {
         if (!windows().isEmpty()) {
-            dialog(message, ButtonType.OK).show();
+            dialog(owner(null), message, ButtonType.OK).show();
         }
     }
 
-    private static Alert dialog(String message, ButtonType... buttons) {
+    private static Window owner(Window previous) {
+        if (previous != null && previous.isShowing()) {
+            return previous;
+        }
+        var candidates = windows();
+        return candidates.stream().filter(Window::isFocused).findFirst().orElse(candidates.getLast());
+    }
+
+    private static Alert dialog(Window owner, String message, ButtonType... buttons) {
         Alert alert = new Alert(Alert.AlertType.INFORMATION, message, buttons);
         alert.setTitle("Chat 更新");
         alert.setHeaderText(null);
-        var candidates = windows();
-        if (!candidates.isEmpty()) {
-            alert.initOwner(candidates.stream().filter(Window::isFocused).findFirst().orElse(candidates.getLast()));
-        }
+        alert.initOwner(owner);
         alert.initModality(Modality.NONE);
         return alert;
     }

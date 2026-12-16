@@ -20,7 +20,15 @@ try {
         }
     }
 
-    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $env:CHAT_OTA_FILE).Hash -ne $env:CHAT_OTA_SHA256) {
+    $file = [IO.File]::OpenRead($env:CHAT_OTA_FILE)
+    $sha256 = [Security.Cryptography.SHA256]::Create()
+    try {
+        $hash = [BitConverter]::ToString($sha256.ComputeHash($file)).Replace('-', '')
+    } finally {
+        $sha256.Dispose()
+        $file.Dispose()
+    }
+    if ($hash -ne $env:CHAT_OTA_SHA256) {
         throw 'Installer hash mismatch'
     }
     $log = Join-Path $env:CHAT_OTA_STATE 'msi.log'
