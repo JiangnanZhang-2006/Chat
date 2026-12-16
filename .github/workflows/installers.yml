@@ -1,4 +1,4 @@
-name: Trial installers
+name: Desktop installers
 
 on:
   push:
@@ -49,8 +49,28 @@ jobs:
             Set-Content -LiteralPath $certificate -Value $env:CHAT_ONLINE_TRUST_CERTIFICATE -Encoding ascii
             "CHAT_ONLINE_TRUST_PEM=$certificate" >> $env:GITHUB_ENV
           }
+      - name: Verify tagged version
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content pom.xml -Raw)).project.properties.revision
+          if ($env:GITHUB_REF_NAME -cne "v$version") { throw 'Tag differs from the packaged version' }
+          if (-not (Get-Content packaging/update-public-key.txt -Raw).Trim()) { throw 'Missing release public key' }
       - name: Package installer
         run: java packaging/BuildInstaller.java
+      - name: Verify macOS release bundle
+        if: runner.os == 'macOS' && github.ref_type == 'tag'
+        shell: bash
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          mountpoint=$(mktemp -d "$RUNNER_TEMP/chat-release.XXXXXX")
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mountpoint" "target/installers/Chat-$version.dmg"
+          trap 'hdiutil detach -quiet "$mountpoint"' EXIT
+          bundle="$mountpoint/Chat.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$bundle/Contents/Info.plist")" = "$version"
+          codesign --verify --deep --strict "$bundle"
+          grep -Fx -- "java-options=-Dchat.update.version=$version" "$bundle/Contents/app/Chat.cfg"
+          grep -Fxq -- "java-options=-Dchat.update.key=$(cat packaging/update-public-key.txt)" "$bundle/Contents/app/Chat.cfg"
       - name: Install and test Windows package
         if: runner.os == 'Windows'
         shell: pwsh
@@ -70,6 +90,15 @@ jobs:
           if (-not $app) {
             Get-Content -LiteralPath $log -Tail 70
             throw 'Installed application runtime not found'
+          }
+          if ($env:GITHUB_REF_TYPE -ceq 'tag') {
+            $version = $env:GITHUB_REF_NAME.Substring(1)
+            $publicKey = (Get-Content packaging/update-public-key.txt -Raw).Trim()
+            $options = Get-Content (Join-Path $app 'app/Chat.cfg')
+            if ($options -cnotcontains "java-options=-Dchat.update.version=$version" -or
+                $options -cnotcontains "java-options=-Dchat.update.key=$publicKey") {
+              throw 'Installed application is missing its release OTA configuration'
+            }
           }
           $launcher = Join-Path $app 'Chat.exe'
           Add-Type -AssemblyName System.Drawing
@@ -154,4 +183,47 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: target/installers/*.${{ matrix.extension }}
+          if-no-files-found: error
+
+  stage_release:
+    if: github.ref_type == 'tag'
+    needs: installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+      - name: Attach installers to the draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=$GITHUB_REF_NAME
+          version=${tag#v}
+          draft=$(gh release view "$tag" --json isDraft --jq .isDraft)
+          test "$draft" = true
+          mac="release-assets/Chat-macos-arm64/Chat-$version.dmg"
+          win="release-assets/Chat-windows-x64/Chat-$version.msi"
+
+          record() {
+            local platform=$1 file=$2 hash size existing
+            hash=$(sha256sum "$file" | cut -d ' ' -f 1)
+            size=$(stat -c %s "$file")
+            printf '%s %s %s\n' "$platform" "$size" "$hash" >> release-digests.txt
+            existing=$(gh release view "$tag" --json assets --jq ".assets[] | select(.name == \"$(basename "$file")\") | .digest")
+            if [ -z "$existing" ]; then
+              gh release upload "$tag" "$file"
+            else
+              test "$existing" = "sha256:$hash"
+            fi
+          }
+          record macos-arm64 "$mac"
+          record windows-x64 "$win"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Chat-release-digests
+          path: release-digests.txt
           if-no-files-found: error

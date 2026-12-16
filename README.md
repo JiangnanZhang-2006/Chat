@@ -1,10 +1,10 @@
 # Chat
 
-课堂试装包覆盖 Windows x64 和 Apple 芯片 Mac。安装包带 Java 运行时、JavaFX、本地服务端和 H2。
+[正式安装包](https://github.com/JiangnanZhang-2006/Chat/releases/latest)覆盖 Windows x64 和 Apple 芯片 Mac。安装包带 Java 运行时、JavaFX、本地服务端和 H2。
 
 - 在线模式默认连接 `frp-shy.com:57439`，通过 TLS 验证服务端身份。在线账号和记录保存在服务端的 MySQL。
 - 在线连接失败时首页显示原因，自动进入离线模式。也可以在首页手动切换。离线服务使用本机回环地址，两份客户端可以同时用不同的本地账号聊天。离线数据独立保存在用户的应用数据目录，应用退出后记录仍在。macOS 的数据目录为 `~/Library/Application Support/Chat`，Windows 为 `%APPDATA%/Chat`。
-- 试装包没有正式分发签名。macOS 和 Windows 可能提示来源验证或受组织安装策略限制。
+- 更新清单带 Chat 的发行签名。安装包尚未使用 Apple Developer ID 或 Windows 代码签名证书，系统可能提示来源验证或受组织安装策略限制。
 
 macOS 上，Chat 在后台时点击图标会切回原窗口，已在前台时再点一次会新建登录窗口。Windows 上再次打开桌面快捷方式会新建登录窗口。每个窗口都能使用不同的在线或离线账号，关闭窗口只结束该窗口的会话。所有离线窗口共用本机的服务端和数据库。
 
@@ -25,14 +25,15 @@ java packaging/BuildInstaller.java
 
 产物在 `target/installers`。可通过环境变量 `CHAT_ONLINE_ENDPOINT` 覆盖默认的 `域名:端口`，通过 `CHAT_ONLINE_TRUST_PEM` 提供对应的公开信任证书文件。证书名称必须匹配实际域名。构建接受公开证书，服务端的密钥库和密码由部署者单独保管。项目内的公开证书用于当前默认服务端。
 
-OTA 试装工作流生成两个版本，使用一次性密钥和本地 HTTPS 源测试安装、重开和离线账号登录。正式构建时，将持续使用的 Ed25519 公钥文件内容设为两端构建的 `CHAT_UPDATE_PUBLIC_KEY`。未设置公钥的构建不会检查更新。签名私钥留在仓库外。
+OTA 试装工作流生成两个版本，使用一次性密钥和本地 HTTPS 源测试安装、重开和离线账号登录。正式构建默认使用 `packaging/update-public-key.txt`，试装工作流通过 `CHAT_UPDATE_PUBLIC_KEY` 覆盖。发行私钥保存在仓库外。
+
+发布时，将版本写入 `pom.xml` 并创建对应的 Git 标签和 GitHub Release 草稿。在该标签上手动运行 Desktop installers 工作流，构建、测试并将两个安装包附加到草稿。核对 `Chat-release-digests` 中的大小和 SHA-256 与 GitHub 草稿附件一致，再在本地签署清单。
 
 ```sh
-java packaging/SignUpdate.java keygen /path/to/new-key-directory
-java packaging/SignUpdate.java sign 1.0.4 /path/to/installers /path/to/keys/private.txt
+java packaging/SignUpdate.java sign-digests 1.0.6 /path/to/release-digests.txt /path/to/chat-update.txt /path/to/keys/private.txt
 ```
 
-在对应的 `v1.0.4` GitHub Release 中一起上传 `chat-update.txt`、`Chat-1.0.4.dmg` 和 `Chat-1.0.4.msi`。发布前确保该 Release 标为正式版，两个安装包都使用与清单签名私钥对应的公钥。现有 1.0.3 需手动安装一次支持 OTA 的版本。
+将 `chat-update.txt` 上传到同一个草稿，再发布为最新正式版。现有 1.0.3 或用一次性密钥构建的 OTA 试装版需手动安装一次 1.0.6。
 
 ## 运行在线服务端
 
@@ -41,7 +42,7 @@ java packaging/SignUpdate.java sign 1.0.4 /path/to/installers /path/to/keys/priv
 在 macOS 从源码构建后启动服务端：
 
 ```sh
-java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.4.jar:target/dependency/*' \
+java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.6.jar:target/dependency/*' \
   chat.server.ServerMain --tls /path/to/online.p12
 ```
 
@@ -52,5 +53,5 @@ java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.4.jar:target/d
 编译、测试和准备运行时依赖后，用以下命令打开客户端。Windows 上 classpath 分隔符为 `;`。
 
 ```sh
-java --enable-native-access=ALL-UNNAMED -cp 'target/chat-1.0.4.jar:target/dependency/*' chat.launch.DesktopMain
+java --enable-native-access=ALL-UNNAMED -cp 'target/chat-1.0.6.jar:target/dependency/*' chat.launch.DesktopMain
 ```

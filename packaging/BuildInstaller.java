@@ -32,7 +32,12 @@ public class BuildInstaller {
             throw new IllegalArgumentException("安装包版本须为三段数字");
         }
         String jarName = "chat-" + version + ".jar";
-        String updateKey = System.getenv().getOrDefault("CHAT_UPDATE_PUBLIC_KEY", "").strip();
+        Path releaseKey = Path.of("packaging", "update-public-key.txt");
+        String updateKey = System.getenv("CHAT_UPDATE_PUBLIC_KEY");
+        if (updateKey == null) {
+            updateKey = Files.readString(releaseKey);
+        }
+        updateKey = updateKey.strip();
         if (!updateKey.isEmpty()) {
             KeyFactory.getInstance("Ed25519")
                     .generatePublic(new X509EncodedKeySpec(Base64.getDecoder().decode(updateKey)));
