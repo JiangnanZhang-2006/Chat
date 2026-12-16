@@ -68,7 +68,7 @@ public final class UserBar extends HBox {
                 item("刷新", onRefresh),
                 item("退出", onExit));
         Theme.paint(panel);
-        Theme.listen(() -> Theme.paint(panel));
+        Theme.listen(panel, () -> Theme.paint(panel));
         sceneProperty().addListener((obs, previous, scene) -> {
             if (previous != null) {
                 previous.removeEventFilter(MouseEvent.MOUSE_PRESSED, outsidePress);

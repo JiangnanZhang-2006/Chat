@@ -8,6 +8,7 @@ public class ClientApp extends Application {
     @Override
     public void start(Stage stage) {
         new ClientUi(stage).open();
+        MacReopen.install();
     }
 
     public static void main(String[] args) {

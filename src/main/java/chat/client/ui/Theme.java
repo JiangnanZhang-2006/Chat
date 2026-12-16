@@ -1,14 +1,18 @@
 package chat.client.ui;
 
+import javafx.beans.property.SimpleStringProperty;
+import javafx.beans.property.StringProperty;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.WeakChangeListener;
 import javafx.collections.ObservableList;
 import javafx.css.Styleable;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Map;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 
@@ -20,15 +24,13 @@ public final class Theme {
     private static final String BLACK_CLASS = "theme-black";
     private static final String LIGHT_CLASS = "theme-light";
     private static final Preferences PREFS = Preferences.userNodeForPackage(Theme.class);
-    private static final List<Scene> scenes = new ArrayList<>();
-    private static final List<Runnable> listeners = new ArrayList<>();
-    private static String current = read();
+    private static final StringProperty current = new SimpleStringProperty(read());
 
     private Theme() {
     }
 
     public static String current() {
-        return current;
+        return current.get();
     }
 
     public static void install(Scene scene) {
@@ -36,34 +38,30 @@ public final class Theme {
             return;
         }
         paint(scene.getRoot());
-        if (!scenes.contains(scene)) {
-            scenes.add(scene);
-        }
+        listen(scene.getProperties(), () -> paint(scene.getRoot()));
     }
 
     public static void use(String name) {
         String next = LIGHT.equals(name) ? LIGHT : BLACK;
-        if (next.equals(current)) {
+        if (next.equals(current())) {
             return;
         }
-        current = next;
         PREFS.put(KEY, next);
         try {
             PREFS.flush();
         } catch (BackingStoreException ignored) {
         }
-        for (Scene scene : List.copyOf(scenes)) {
-            paint(scene.getRoot());
-        }
-        for (Runnable listener : List.copyOf(listeners)) {
-            listener.run();
-        }
+        current.set(next);
     }
 
-    public static void listen(Runnable listener) {
-        if (listener != null) {
-            listeners.add(listener);
-        }
+    public static void listen(Node owner, Runnable action) {
+        listen(owner.getProperties(), action);
+    }
+
+    private static void listen(Map<Object, Object> owner, Runnable action) {
+        ChangeListener<String> listener = (observable, previous, next) -> action.run();
+        owner.put(listener, Boolean.TRUE);
+        current.addListener(new WeakChangeListener<>(listener));
     }
 
     public static void paint(Styleable node) {
@@ -73,7 +71,7 @@ public final class Theme {
         ObservableList<String> classes = node.getStyleClass();
         classes.remove(BLACK_CLASS);
         classes.remove(LIGHT_CLASS);
-        classes.add(LIGHT.equals(current) ? LIGHT_CLASS : BLACK_CLASS);
+        classes.add(LIGHT.equals(current()) ? LIGHT_CLASS : BLACK_CLASS);
     }
 
     public static HBox choices() {
@@ -87,7 +85,7 @@ public final class Theme {
             mark(light, LIGHT);
         };
         mark.run();
-        listen(mark);
+        listen(row, mark);
         black.setOnMouseClicked(event -> {
             event.consume();
             use(BLACK);
@@ -110,7 +108,7 @@ public final class Theme {
 
     private static void mark(Region region, String name) {
         region.getStyleClass().remove("picked");
-        if (name.equals(current)) {
+        if (name.equals(current())) {
             region.getStyleClass().add("picked");
         }
     }

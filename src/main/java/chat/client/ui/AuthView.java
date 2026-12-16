@@ -249,7 +249,7 @@ final class AuthView {
             tooltip.setText(action);
         };
         update.run();
-        Theme.listen(update);
+        Theme.listen(button, update);
         button.setOnAction(event -> Theme.use(Theme.LIGHT.equals(Theme.current()) ? Theme.BLACK : Theme.LIGHT));
         return button;
     }

@@ -9,7 +9,7 @@ import java.util.jar.JarFile;
 
 public class BuildInstaller {
     private static final String PRODUCT = "Chat";
-    private static final String APP_VERSION = "1.0.1";
+    private static final String APP_VERSION = "1.0.2";
     private static final String JAR = "chat-" + APP_VERSION + ".jar";
 
     public static void main(String[] args) throws Exception {
@@ -43,6 +43,13 @@ public class BuildInstaller {
         Files.createDirectories(output);
         try {
             Files.copy(target.resolve(JAR), application);
+            if (!windows) {
+                Path include = Path.of(System.getProperty("java.home"), "include");
+                run(List.of("xcrun", "--sdk", "macosx", "clang", "-dynamiclib", "-fobjc-arc",
+                        "-mmacosx-version-min=11.0", "-framework", "Foundation",
+                        "-I" + include, "-I" + include.resolve("darwin"),
+                        "packaging/macos/ReopenHandler.m", "-o", staging.resolve("libchat-reopen.dylib").toString()));
+            }
             try (var files = Files.list(dependencies)) {
                 List<Path> jars = files.filter(path -> path.toString().endsWith(".jar")).toList();
                 String nativeSuffix = windows ? "-win.jar" : "-mac-aarch64.jar";

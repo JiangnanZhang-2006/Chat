@@ -88,7 +88,7 @@ public final class MessageMenu {
             }
         }
         Theme.paint(panel);
-        Theme.listen(() -> Theme.paint(panel));
+        Theme.listen(panel, () -> Theme.paint(panel));
         panel.sceneProperty().addListener((obs, previous, scene) -> bind(previous, scene));
     }
 

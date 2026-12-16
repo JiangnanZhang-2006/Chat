@@ -2,7 +2,7 @@ name: Trial installers
 
 on:
   push:
-    branches: ['codex/chat-installers', 'codex/chat-auth-redesign']
+    branches: ['codex/chat-installers', 'codex/chat-auth-redesign', 'codex/chat-multiwindow']
   workflow_dispatch:
 
 permissions:
@@ -98,6 +98,7 @@ jobs:
               Where-Object { $shell.CreateShortcut($_.FullName).TargetPath -eq $launcher } |
               Select-Object -First 1
             if (-not $shortcut) { throw "Chat shortcut was not installed in $container" }
+            if ($container -eq 'DesktopDirectory') { $desktopShortcut = $shortcut.FullName }
           }
           $classes = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'installer-check')
           $data = Join-Path $env:RUNNER_TEMP 'installer-check-data'
@@ -106,6 +107,49 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & (Join-Path $app 'runtime/bin/java.exe') "-Dchat.offline.directory=$data" -cp "$($classes.FullName);$jars" InstallerSmoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          function Wait-ChatWindows([int]$count) {
+            $deadline = [DateTime]::UtcNow.AddSeconds(30)
+            do {
+              $windows = @(Get-Process -Name Chat -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -eq $launcher -and $_.MainWindowHandle -ne 0 })
+              if ($windows.Count -eq $count) { return $windows }
+              Start-Sleep -Milliseconds 250
+            } while ([DateTime]::UtcNow -lt $deadline)
+            throw "Expected $count Chat windows, found $($windows.Count)"
+          }
+          $sharedData = Join-Path $env:RUNNER_TEMP 'chat-multiwindow-data'
+          $previousOptions = $env:JAVA_TOOL_OPTIONS
+          $env:JAVA_TOOL_OPTIONS = ('-Dchat.online.endpoint=127.0.0.1:1 -Dchat.offline.directory="{0}"' -f $sharedData)
+          try {
+            Start-Process -FilePath $desktopShortcut
+            $first = Wait-ChatWindows 1
+            Start-Process -FilePath $desktopShortcut
+            $both = @(Wait-ChatWindows 2)
+            $second = $both | Where-Object { $_.Id -ne $first.Id }
+            $ready = Join-Path $sharedData 'server.ready'
+            $deadline = [DateTime]::UtcNow.AddSeconds(20)
+            while (-not (Test-Path $ready) -and [DateTime]::UtcNow -lt $deadline) {
+              Start-Sleep -Milliseconds 250
+            }
+            if (-not (Test-Path $ready)) { throw 'Shared offline service was not started' }
+            $servers = @(Get-CimInstance Win32_Process -Filter "Name = 'java.exe'" |
+              Where-Object {
+                $_.CommandLine -and $_.CommandLine.Contains('chat.server.LocalServer') -and
+                $_.CommandLine.Contains($sharedData)
+              })
+            if ($servers.Count -ne 1) { throw "Expected one shared offline service, found $($servers.Count)" }
+            if (-not $first.CloseMainWindow() -or -not $first.WaitForExit(10000)) {
+              throw 'The first Chat window did not close'
+            }
+            $remaining = Wait-ChatWindows 1
+            if ($remaining.Id -ne $second.Id) { throw 'Closing the first window affected the second window' }
+            Write-Host 'Two launches from the desktop shortcut kept independent windows and one offline service.'
+          } finally {
+            Get-Process -Name Chat -ErrorAction SilentlyContinue |
+              Where-Object { $_.Path -eq $launcher } | Stop-Process -ErrorAction SilentlyContinue
+            $env:JAVA_TOOL_OPTIONS = $previousOptions
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}

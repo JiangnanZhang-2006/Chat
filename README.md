@@ -6,9 +6,11 @@
 - 在线连接失败时首页显示原因，自动进入离线模式。也可以在首页手动切换。离线服务使用本机回环地址，两份客户端可以同时用不同的本地账号聊天。离线数据独立保存在用户的应用数据目录，应用退出后记录仍在。macOS 的数据目录为 `~/Library/Application Support/Chat`，Windows 为 `%APPDATA%/Chat`。
 - 试装包没有正式分发签名。macOS 和 Windows 可能提示来源验证或受组织安装策略限制。
 
+再次打开桌面上的 Chat 图标会新建一个登录窗口。每个窗口都能使用不同的在线或离线账号，关闭窗口只结束该窗口的会话。所有离线窗口共用本机的服务端和数据库。
+
 ## 构建试装包
 
-在目标系统上使用同架构 JDK 21、Maven。Windows 构建机另外需要 WiX 3，见 [jpackage 文档](https://docs.oracle.com/en/java/javase/21/jpackage/packaging-overview.html)。
+在目标系统上使用同架构 JDK 21、Maven。macOS 构建机需要可用的 Xcode 命令行工具；Windows 构建机另外需要 WiX 3。参见 [jpackage 文档](https://docs.oracle.com/en/java/javase/21/jpackage/packaging-overview.html)。
 
 ```text
 mvn -B clean package dependency:copy-dependencies "-DincludeScope=runtime"
@@ -24,7 +26,7 @@ java packaging/BuildInstaller.java
 在 macOS 从源码构建后启动服务端：
 
 ```sh
-java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.1.jar:target/dependency/*' \
+java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.2.jar:target/dependency/*' \
   chat.server.ServerMain --tls /path/to/online.p12
 ```
 
@@ -35,5 +37,5 @@ java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.1.jar:target/d
 编译、测试和准备运行时依赖后，用以下命令打开客户端。Windows 上 classpath 分隔符为 `;`。
 
 ```sh
-java --enable-native-access=ALL-UNNAMED -cp 'target/chat-1.0.1.jar:target/dependency/*' chat.launch.DesktopMain
+java --enable-native-access=ALL-UNNAMED -cp 'target/chat-1.0.2.jar:target/dependency/*' chat.launch.DesktopMain
 ```
