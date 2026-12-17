@@ -34,6 +34,7 @@ import java.nio.channels.FileLock;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumMap;
+import java.util.StringJoiner;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -227,8 +228,15 @@ public final class ManagerWindow extends Application {
     }
 
     private String stopMessage(String action) {
-        return "将依次停止樱花隧道（ID " + session.settings().tunnelId() + "）、Chat 服务端、"
-                + session.settings().distribution() + " 中的 MySQL。Ubuntu 会继续运行。\n\n" + action;
+        var services = new StringJoiner("、");
+        for (Service service : session.stack().stopOrder()) {
+            services.add(switch (service) {
+                case TUNNEL -> service.label + "（ID " + session.settings().tunnelId() + "）";
+                case CHAT -> service.label;
+                case MYSQL -> session.settings().distribution() + " 中的 MySQL";
+            });
+        }
+        return "将依次停止" + services + "。WSL 发行版会继续运行。\n\n" + action;
     }
 
     private void exitWindow() {

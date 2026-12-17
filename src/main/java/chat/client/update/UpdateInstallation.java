@@ -5,9 +5,10 @@ import chat.launch.LocalState;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
 
@@ -30,13 +31,36 @@ final class UpdateInstallation implements AutoCloseable {
         try (var gate = open(state.resolve("clients.lock")); var ignored = gate.lock()) {
             Path marker = state.resolve("installing");
             if (Files.exists(marker)) {
-                if (ProcessHandle.of(Long.parseLong(Files.readString(marker).strip()))
-                        .filter(ProcessHandle::isAlive).isPresent()) {
+                if (helperRunning(marker)) {
                     return null;
                 }
                 Files.deleteIfExists(marker);
             }
             return new UpdateInstallation(launcher, destination, state, windows);
+        }
+    }
+
+    private static String readStatus(Path file) throws IOException {
+        // Corrupted bytes become invalid status text and can be discarded on startup.
+        return new String(Files.readAllBytes(file), StandardCharsets.US_ASCII).strip();
+    }
+
+    private static boolean helperRunning(Path marker) throws IOException {
+        try {
+            long pid = Long.parseLong(readStatus(marker));
+            if (pid <= 0) {
+                return false;
+            }
+            var helper = ProcessHandle.of(pid).filter(ProcessHandle::isAlive);
+            if (helper.isEmpty()) {
+                return false;
+            }
+            // A PID can be reused after a crash. Allow for coarse filesystem timestamps.
+            var latestStart = Files.getLastModifiedTime(marker).toInstant().plusSeconds(2);
+            return helper.get().info().startInstant().map(start -> !start.isAfter(latestStart)).orElse(true);
+        } catch (NumberFormatException | NoSuchFileException ex) {
+            // The marker was only partly written, or the helper just removed it.
+            return false;
         }
     }
 
@@ -65,7 +89,7 @@ final class UpdateInstallation implements AutoCloseable {
             if (!Files.exists(result)) {
                 return false;
             }
-            String text = Files.readString(result).strip();
+            String text = readStatus(result);
             Files.delete(result);
             String failurePrefix = "failed ";
             return text.startsWith(failurePrefix)

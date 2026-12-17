@@ -1,5 +1,6 @@
 package chat.server;
 
+import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 
@@ -10,7 +11,9 @@ final class LineGate extends InputStream {
     private int lineBytes;
 
     LineGate(InputStream in) {
-        this.in = in;
+        // JSON and file data share this buffer. Stop each decoder read at the newline
+        // so that openRaw() can deliver every byte following the file header.
+        this.in = new BufferedInputStream(in);
     }
 
     void openRaw() {

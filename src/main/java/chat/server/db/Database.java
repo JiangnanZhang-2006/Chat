@@ -37,6 +37,8 @@ public final class Database {
 
     public enum RegisterStatus {
         EMPTY,
+        INVALID_NAME,
+        EMPTY_PASSWORD,
         TAKEN,
         CREATED
     }
@@ -158,11 +160,14 @@ public final class Database {
     }
 
     public RegisterStatus register(String username, String password) throws SQLException {
-        if (username == null || username.isEmpty()) {
+        if (username == null || username.isBlank()) {
             return RegisterStatus.EMPTY;
         }
-        if (password == null) {
-            password = "";
+        if (username.length() > 64 || !username.equals(username.strip())) {
+            return RegisterStatus.INVALID_NAME;
+        }
+        if (password == null || password.isBlank()) {
+            return RegisterStatus.EMPTY_PASSWORD;
         }
         try (Connection connection = connect()) {
             if (selectUsername(connection, username) != null) {
@@ -221,7 +226,7 @@ public final class Database {
     }
 
     public PasswordStatus changePassword(String username, String oldPassword, String newPassword) throws SQLException {
-        if (newPassword == null || newPassword.trim().isEmpty()) {
+        if (newPassword == null || newPassword.isBlank()) {
             return PasswordStatus.EMPTY;
         }
         String supplied = oldPassword == null ? "" : oldPassword;
@@ -626,6 +631,26 @@ public final class Database {
             statement.setString(1, status);
             statement.setString(2, id);
             statement.executeUpdate();
+        }
+    }
+
+    // Offers and transfer sockets live only in the server process. Run once after
+    // acquiring the local server lock or binding the online listener, before accepting clients.
+    public void recoverInterruptedTransfers() throws SQLException {
+        try (Connection connection = connect(); Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            try {
+                statement.executeUpdate("UPDATE message SET file_status = CASE file_status "
+                        + "WHEN 'waiting' THEN 'sender_left' ELSE 'failed' END "
+                        + "WHERE kind = 'file' AND file_status IN ('waiting', 'transferring')");
+                statement.executeUpdate("UPDATE group_file_state SET status = CASE status "
+                        + "WHEN 'waiting' THEN 'sender_left' ELSE 'failed' END "
+                        + "WHERE status IN ('waiting', 'transferring')");
+                connection.commit();
+            } catch (SQLException ex) {
+                connection.rollback();
+                throw ex;
+            }
         }
     }
 

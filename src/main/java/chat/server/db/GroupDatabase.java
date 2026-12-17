@@ -766,9 +766,9 @@ public final class GroupDatabase {
         }
         try (Connection connection = database.connect();
              PreparedStatement statement = connection.prepareStatement(
-                     "UPDATE group_file_state s JOIN group_message m ON m.id = s.message_id "
-                             + "SET s.status = 'unreceived' "
-                             + "WHERE m.group_id = ? AND s.username = ? AND s.status = 'waiting'")) {
+                     "UPDATE group_file_state SET status = 'unreceived' "
+                             + "WHERE message_id IN (SELECT id FROM group_message WHERE group_id = ?) "
+                             + "AND username = ? AND status = 'waiting'")) {
             statement.setString(1, groupId);
             statement.setString(2, username);
             statement.executeUpdate();

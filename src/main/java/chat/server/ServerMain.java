@@ -50,6 +50,7 @@ public final class ServerMain {
             database.requireCurrentSchema();
         }
         try (ServerSocket server = tlsListener(Path.of(args[1]))) {
+            database.recoverInterruptedTransfers();
             if (managed) {
                 Thread.startVirtualThread(() -> waitForManager(System.in, server));
                 System.out.println(MANAGED_READY);
@@ -147,7 +148,7 @@ public final class ServerMain {
         var loginTimeouts = new ScheduledThreadPoolExecutor(1, Thread.ofVirtual().name("chat-login-timeout").factory());
         loginTimeouts.setRemoveOnCancelPolicy(true);
         OnlineTable online = new OnlineTable();
-        FileHub files = new FileHub(online);
+        FileHub files = new FileHub(online, scheduler);
         Router router = new Router(database, online, files, scheduler);
         files.setLog(router::onFileStatus);
         var clients = ConcurrentHashMap.<Socket>newKeySet();

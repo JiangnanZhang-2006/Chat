@@ -154,6 +154,8 @@ final class Router {
         boolean ok = status == Database.RegisterStatus.CREATED;
         String message = switch (status) {
             case EMPTY -> "用户名不能为空";
+            case INVALID_NAME -> "用户名不能超过 64 个字符，首尾不能有空白";
+            case EMPTY_PASSWORD -> "密码不能为空";
             case TAKEN -> "该用户名已被注册";
             case CREATED -> "注册成功";
         };
@@ -494,7 +496,7 @@ final class Router {
         }
         String filename = FileHub.baseName(msg.str("filename"));
         long length = msg.lng("length");
-        if (to.isEmpty() || filename.isEmpty() || !database.isFriend(me, to)) {
+        if (to.isEmpty() || filename.isEmpty() || length < 0 || !database.isFriend(me, to)) {
             Wire.send(session.out(), Msg.of("file_result").put("id", id).put("message", "未送达"));
             return;
         }

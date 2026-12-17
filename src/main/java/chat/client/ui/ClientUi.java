@@ -257,7 +257,7 @@ public final class ClientUi implements ClientListener, ShellActions {
 
     @Override
     public boolean isChatOpen(String username) {
-        return mainView != null && username != null && username.equals(mainView.selected());
+        return mainView != null && username != null && username.equals(mainView.selected()) && mainView.showingLatest();
     }
 
     @Override
@@ -335,9 +335,7 @@ public final class ClientUi implements ClientListener, ShellActions {
             mainView.showGroupHistory(groupId, lines);
             return;
         }
-        if (mainView.appendGroupLines(groupId, lines)) {
-            session.openGroup(groupId);
-        }
+        mainView.appendGroupLines(groupId, lines);
     }
 
     @Override
@@ -400,7 +398,6 @@ public final class ClientUi implements ClientListener, ShellActions {
             return;
         }
         mainView.showHistory(username, messages);
-        session.read(username);
     }
 
     @Override
@@ -739,8 +736,8 @@ public final class ClientUi implements ClientListener, ShellActions {
             return;
         }
         if (supportsHistoryPages()) {
-            mainView.refreshHistoryPage();
             session.refresh("");
+            mainView.refreshHistoryPage();
             return;
         }
         session.refresh(mainView.selected());
@@ -882,8 +879,8 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     @Override
-    public void historyPage(HistoryPage.Request request, boolean markRead) {
-        session.historyPage(request, markRead);
+    public void historyPage(HistoryPage.Request request) {
+        session.historyPage(request);
     }
 
     @Override
@@ -951,6 +948,11 @@ public final class ClientUi implements ClientListener, ShellActions {
     @Override
     public void markRead(String username) {
         session.read(username);
+    }
+
+    @Override
+    public void markGroupRead(String groupId) {
+        session.openGroup(groupId);
     }
 
     @Override

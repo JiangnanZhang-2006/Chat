@@ -23,14 +23,18 @@ final class ServiceStack {
     }
 
     private final Operations operations;
-    private volatile boolean claimed;
+    private volatile List<Service> stopOrder = List.of();
 
     ServiceStack(Operations operations) {
         this.operations = operations;
     }
 
     boolean claimed() {
-        return claimed;
+        return !stopOrder.isEmpty();
+    }
+
+    List<Service> stopOrder() {
+        return stopOrder;
     }
 
     void start() throws IOException {
@@ -43,27 +47,28 @@ final class ServiceStack {
                     operations.start(service);
                 }
             }
-            claimed = true;
-        } catch (IOException ex) {
+            stopOrder = List.of(Service.values()).reversed();
+        } catch (IOException | RuntimeException ex) {
             rollback(started.reversed(), ex);
             throw ex;
         }
     }
 
     void stop() throws IOException {
-        if (!claimed) {
+        if (!claimed()) {
             return;
         }
         operations.checkHandoff();
-        for (Service service : List.of(Service.values()).reversed()) {
+        while (!stopOrder.isEmpty()) {
+            Service service = stopOrder.getFirst();
             if (operations.running(service)) {
                 operations.stop(service);
                 if (operations.running(service)) {
                     throw new IOException(service.label + "仍在运行");
                 }
             }
+            stopOrder = stopOrder.subList(1, stopOrder.size());
         }
-        claimed = false;
     }
 
     void restart() throws IOException {
@@ -71,15 +76,17 @@ final class ServiceStack {
         start();
     }
 
-    private void rollback(List<Service> started, IOException startError) throws IOException {
-        for (Service service : started) {
+    private void rollback(List<Service> started, Exception startError) throws IOException {
+        for (int i = 0; i < started.size(); i++) {
+            Service service = started.get(i);
             try {
                 operations.stop(service);
                 if (operations.running(service)) {
                     throw new IOException(service.label + "仍在运行");
                 }
-            } catch (IOException rollbackError) {
-                claimed = true;
+            } catch (IOException | RuntimeException rollbackError) {
+                // Full ownership, including an existing MySQL, starts only after a successful startup.
+                stopOrder = List.copyOf(started.subList(i, started.size()));
                 var failure = new IOException(startError.getMessage() + "。回滚时无法停止 "
                         + service.label + "。可以在窗口中重试停服。", startError);
                 failure.addSuppressed(rollbackError);

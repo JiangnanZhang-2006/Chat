@@ -19,10 +19,12 @@ import static java.nio.file.StandardOpenOption.CREATE;
 
 final class ManagerLog {
     private static final long MAX_FILE = 8L * 1024 * 1024;
+    private static final int MAX_LINE = 4000;
     private static final Pattern DAILY_LOG = Pattern.compile("\\d{4}-\\d{2}-\\d{2}\\.[01]\\.log");
     private static final Pattern CREDENTIAL = Pattern.compile(
             "(?i)\\b(password|passwd|token|secret|authorization|access[_ .-]?key)\\b(\\s*[=:]\\s*).*$");
     private final Path root;
+    private LocalDate lastExpiry;
     private volatile boolean writeFailed;
 
     ManagerLog(Path root) {
@@ -52,6 +54,9 @@ final class ManagerLog {
     }
 
     synchronized String read(Service service, String query) throws IOException {
+        if (!LocalDate.now().equals(lastExpiry)) {
+            expire();
+        }
         String filter = query.toLowerCase(Locale.ROOT);
         var matches = new ArrayDeque<String>();
         for (Path file : logFiles(service)) {
@@ -71,9 +76,11 @@ final class ManagerLog {
     }
 
     synchronized void expire() throws IOException {
+        LocalDate today = LocalDate.now();
         for (Service service : Service.values()) {
             logFiles(service);
         }
+        lastExpiry = today;
     }
 
     private java.util.List<Path> logFiles(Service service) throws IOException {
@@ -108,6 +115,10 @@ final class ManagerLog {
             line = line.replace(sensitiveValue, "[已隐藏]");
         }
         line = CREDENTIAL.matcher(line).replaceAll("$1$2[已隐藏]");
-        return line.length() > 4000 ? line.substring(0, 4000) : line;
+        if (line.length() <= MAX_LINE) {
+            return line;
+        }
+        int end = Character.isHighSurrogate(line.charAt(MAX_LINE - 1)) ? MAX_LINE - 1 : MAX_LINE;
+        return line.substring(0, end);
     }
 }

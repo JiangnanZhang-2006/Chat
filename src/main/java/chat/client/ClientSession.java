@@ -90,15 +90,8 @@ public final class ClientSession {
         return historyPages;
     }
 
-    public void historyPage(HistoryPage.Request request, boolean markRead) {
-        worker(() -> {
-            send(request.message());
-            if (markRead) {
-                Msg read = request.group() ? Msg.of("group_open").put("groupId", request.conversation())
-                        : Msg.of("read").put("username", request.conversation());
-                send(read);
-            }
-        });
+    public void historyPage(HistoryPage.Request request) {
+        worker(() -> send(request.message()));
     }
 
     public void read(String username) {
@@ -301,7 +294,6 @@ public final class ClientSession {
     }
 
     public void loadGroup(String groupId) {
-        worker(() -> send(Msg.of("group_open").put("groupId", groupId)));
         worker(() -> send(Msg.of("group_history").put("groupId", groupId)));
     }
 
@@ -403,6 +395,18 @@ public final class ClientSession {
             BufferedReader reader = Wire.reader(current.getInputStream());
             Msg msg;
             while ((msg = Wire.read(reader)) != null && !closed) {
+                // A pre-login connection has a server-side deadline. Retire it before
+                // enabling another attempt so expiry cannot switch the form to local mode.
+                if ("register_result".equals(msg.type()) || ("login_result".equals(msg.type()) && !msg.bool("ok"))) {
+                    synchronized (connectLock) {
+                        if (current != socket) {
+                            return;
+                        }
+                        closeSocket();
+                    }
+                    handle(output, msg);
+                    return;
+                }
                 handle(output, msg);
             }
             end(current);

@@ -12,17 +12,20 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledExecutorService;
 
 final class FileHub {
     private final OnlineTable online;
+    private final ScheduledExecutorService scheduler;
     private final ConcurrentHashMap<InviteKey, Invite> invites = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Transfer> transfers = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Set<Transfer>> byUser = new ConcurrentHashMap<>();
     private volatile FileLog log = (messageId, from, to, status, alertSender, alert) -> {
     };
 
-    FileHub(OnlineTable online) {
+    FileHub(OnlineTable online, ScheduledExecutorService scheduler) {
         this.online = online;
+        this.scheduler = scheduler;
     }
 
     void setLog(FileLog log) {
@@ -75,7 +78,7 @@ final class FileHub {
         }
         for (Transfer transfer : new ArrayList<>(transfers.values())) {
             if (messageId.equals(transfer.messageId())) {
-                transfer.abortBecause(transfer.senderName(), online, this);
+                transfer.abortBecause(transfer.senderName());
             }
         }
     }
@@ -116,8 +119,9 @@ final class FileHub {
     }
 
     void accept(Session session, String from, String messageId) throws IOException {
-        Invite invite = invites.remove(new InviteKey(messageId, session.username()));
-        if (invite == null || from == null || !from.equals(invite.sender())) {
+        InviteKey key = new InviteKey(messageId, session.username());
+        Invite invite = invites.get(key);
+        if (invite == null || !invite.sender().equals(from) || !invites.remove(key, invite)) {
             Wire.send(session.out(), Msg.of("file_result").put("id", messageId).put("message", "对方未接收"));
             return;
         }
@@ -126,9 +130,10 @@ final class FileHub {
             return;
         }
         String transferId = UUID.randomUUID().toString();
-        Transfer transfer = new Transfer(transferId, invite.messageId(), from, session.username(), invite.length());
+        Transfer transfer = new Transfer(transferId, invite.messageId(), from, session.username(), invite.length(), this);
         register(transfer);
         log.onFileStatus(invite.messageId(), from, session.username(), "transferring", false, "");
+        transfer.scheduleTimeout(scheduler);
         online.send(from, Msg.of("file_ready")
                 .put("transferId", transferId)
                 .put("filename", invite.filename())
@@ -150,7 +155,7 @@ final class FileHub {
         if (transfer == null) {
             return;
         }
-        transfer.join(msg.str("role"), msg.str("username"), socket, input, online, this);
+        transfer.join(msg.str("role"), msg.str("username"), socket, input, msg.bool("confirmSave"));
     }
 
     void onUserLeft(String username) {
@@ -176,7 +181,7 @@ final class FileHub {
             return;
         }
         for (Transfer transfer : new ArrayList<>(mine)) {
-            transfer.abortBecause(username, online, this);
+            transfer.abortBecause(username);
         }
     }
 

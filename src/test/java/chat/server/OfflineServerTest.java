@@ -2,6 +2,11 @@ package chat.server;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import chat.client.Endpoint;
+import chat.client.FilePump;
+import chat.launch.LocalState;
 import chat.protocol.Msg;
 import chat.protocol.ChatRecord;
 import chat.protocol.GroupLine;
@@ -15,6 +20,8 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
@@ -106,6 +113,170 @@ class OfflineServerTest {
                                           HistoryPage.Mode mode, long stamp, String anchor) throws IOException {
         peer.send(new HistoryPage.Request(ticket, conversation, group, mode, stamp, anchor).message());
         return HistoryPage.Reply.read(peer.until("history_page_result"));
+    }
+
+    @Test
+    void smallFileWaitsForReceiverEvenAfterSenderFinished() throws Exception {
+        Database database = Database.offline(data);
+        database.initSchema();
+        try (TestServer service = new TestServer(database); Peer sender = service.connect();
+             Peer receiver = service.connect()) {
+            byte[] bytes = {0, 10, -1, 42};
+            String transfer = startTransfer(sender, receiver, bytes.length);
+            Endpoint endpoint = service.endpoint();
+            try (Socket upload = endpoint.open()) {
+                Wire.send(upload.getOutputStream(), Msg.of("file_hello").put("username", "Alice")
+                        .put("role", "sender").put("transferId", transfer));
+                upload.getOutputStream().write(bytes);
+                upload.shutdownOutput();
+                upload.setSoTimeout(300);
+                assertThrows(SocketTimeoutException.class, () -> upload.getInputStream().read());
+            }
+            Path saved = data.resolve("sample.bin");
+            FilePump.receive(endpoint, "Bob", transfer, saved, bytes.length);
+            assertArrayEquals(bytes, Files.readAllBytes(saved));
+            assertEquals("done", sender.until("file_status").str("status"));
+        }
+    }
+
+    @Test
+    void failedSaveDoesNotReportSuccessfulDeliveryOrOverwriteFile() throws Exception {
+        Database database = Database.offline(data);
+        database.initSchema();
+        try (TestServer service = new TestServer(database); Peer sender = service.connect();
+             Peer receiver = service.connect()) {
+            String transfer = startTransfer(sender, receiver, 3);
+            Endpoint endpoint = service.endpoint();
+            Path source = Files.writeString(data.resolve("source"), "new");
+            Path existing = Files.writeString(data.resolve("existing"), "keep");
+            FilePump.send(endpoint, "Alice", transfer, source.toFile(), 3);
+            FilePump.receive(endpoint, "Bob", transfer, existing, 3);
+            assertEquals("failed", sender.until("file_status").str("status"));
+            assertEquals("keep", Files.readString(existing));
+        }
+    }
+
+    @Test
+    void truncatedUploadFailsAndRemovesPartialDownload() throws Exception {
+        Database database = Database.offline(data);
+        database.initSchema();
+        try (TestServer service = new TestServer(database); Peer sender = service.connect();
+             Peer receiver = service.connect()) {
+            String transfer = startTransfer(sender, receiver, 10);
+            Path source = Files.writeString(data.resolve("short"), "abc");
+            Path target = data.resolve("download");
+            FilePump.send(service.endpoint(), "Alice", transfer, source.toFile(), 10);
+            FilePump.receive(service.endpoint(), "Bob", transfer, target, 10);
+            assertEquals("failed", sender.until("file_status").str("status"));
+            assertFalse(Files.exists(target));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 32769})
+    void legacyReceiverCanJoinFirstWithoutSaveConfirmation(int length) throws Exception {
+        Database database = Database.offline(data);
+        database.initSchema();
+        try (TestServer service = new TestServer(database); Peer sender = service.connect();
+             Peer receiver = service.connect()) {
+            String transfer = startTransfer(sender, receiver, length);
+            byte[] bytes = new byte[length];
+            new java.util.Random(42).nextBytes(bytes);
+            Path source = Files.write(data.resolve("source"), bytes);
+            try (Socket download = service.endpoint().open()) {
+                download.setSoTimeout(5000);
+                Wire.send(download.getOutputStream(), Msg.of("file_hello").put("username", "Bob")
+                        .put("role", "receiver").put("transferId", transfer));
+                FilePump.send(service.endpoint(), "Alice", transfer, source.toFile(), length);
+                assertArrayEquals(bytes, download.getInputStream().readAllBytes());
+            }
+            assertEquals("done", sender.until("file_status").str("status"));
+        }
+    }
+
+    private static String startTransfer(Peer sender, Peer receiver, long length) throws IOException {
+        sender.registerAndLogin("Alice");
+        receiver.registerAndLogin("Bob");
+        sender.send(Msg.of("add_friend").put("username", "Bob"));
+        receiver.until("friend_request");
+        receiver.send(Msg.of("accept").put("username", "Alice"));
+        sender.until("friend_accepted");
+        sender.send(Msg.of("file_offer").put("id", "file-1").put("to", "Bob")
+                .put("filename", "sample.bin").put("length", length));
+        assertEquals("waiting", sender.until("file_status").str("status"));
+        receiver.until("file_incoming");
+        receiver.send(Msg.of("file_accept").put("from", "Alice").put("id", "file-1"));
+        assertEquals("transferring", sender.until("file_status").str("status"));
+        String transfer = sender.until("file_ready").str("transferId");
+        assertEquals(transfer, receiver.until("file_ready").str("transferId"));
+        return transfer;
+    }
+
+    @Test
+    void leavingGroupOnlyReleasesThatMembersWaitingFilesInThatGroup() throws Exception {
+        Database database = Database.offline(data);
+        database.initSchema();
+        GroupDatabase groups = new GroupDatabase(database);
+        for (String room : List.of("one", "two")) {
+            groups.create(room, "Alice", room, 1);
+            groups.join(room, "Bob", 2);
+            groups.insertFile(room, room, "Alice", 3, "a.txt", 1, List.of("Bob", "Other"));
+        }
+        groups.leave("one", "Bob", 4);
+        assertEquals(List.of("one"), groups.takeWaiting("one", "Bob"));
+        assertEquals(List.of(new GroupDatabase.FileState("Bob", "unreceived"),
+                new GroupDatabase.FileState("Other", "waiting")), groups.fileStates("one"));
+        assertEquals("waiting", groups.fileStates("two").getFirst().status());
+        assertTrue(groups.takeWaiting("one", "Bob").isEmpty());
+    }
+
+    @Test
+    void restartingLocalServerExpiresOnlyUnfinishedTransfers() throws Exception {
+        Database database = Database.offline(data);
+        database.initSchema();
+        GroupDatabase groups = new GroupDatabase(database);
+        groups.create("room", "Alice", "room", 1);
+        groups.insertFile("shared", "room", "Alice", 2, "a.txt", 10, List.of("Bob", "Cal", "Dan"));
+        groups.setFileState("shared", "Cal", "transferring");
+        groups.setFileState("shared", "Dan", "done");
+        for (String state : List.of("waiting", "transferring", "done")) {
+            database.insert(new ChatRecord(state, "Alice", "Bob", 2, "file", "a.txt", "a.txt", 10, state, false));
+        }
+
+        var worker = new FutureTask<Void>(() -> {
+            LocalServer.main(new String[]{data.toString()});
+            return null;
+        });
+        Thread.startVirtualThread(worker);
+        Path ready = data.resolve(LocalState.READY_FILE);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!Files.exists(ready) && !worker.isDone() && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+        if (Files.exists(ready)) {
+            Files.copy(ready, data.resolve("server.stop"));
+        }
+        worker.get(5, TimeUnit.SECONDS);
+        assertEquals("sender_left", database.findMessage("waiting").fileStatus());
+        assertEquals("failed", database.findMessage("transferring").fileStatus());
+        assertEquals("done", database.findMessage("done").fileStatus());
+        assertEquals(List.of("sender_left", "failed", "done"),
+                groups.fileStates("shared").stream().map(GroupDatabase.FileState::status).toList());
+    }
+
+    @Test
+    void invalidRegistrationKeepsTheConnectionUsable() throws Exception {
+        Database database = Database.offline(data);
+        database.initSchema();
+        try (TestServer service = new TestServer(database); Peer client = service.connect()) {
+            for (String name : List.of("   ", " Original ", "a".repeat(65))) {
+                client.send(Msg.of("register").put("username", name).put("password", "trial-only"));
+                assertFalse(client.until("register_result").bool("ok"));
+            }
+            client.send(Msg.of("register").put("username", "Original").put("password", " "));
+            assertFalse(client.until("register_result").bool("ok"));
+            client.registerAndLogin("Original");
+        }
     }
 
     @Test
@@ -203,6 +374,10 @@ class OfflineServerTest {
                 return null;
             });
             Thread.startVirtualThread(worker);
+        }
+
+        private Endpoint endpoint() {
+            return new Endpoint("127.0.0.1", server.getLocalPort(), false, "test-token");
         }
 
         private Peer connect() throws IOException {

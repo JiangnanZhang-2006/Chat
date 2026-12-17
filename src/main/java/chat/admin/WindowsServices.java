@@ -224,13 +224,8 @@ final class WindowsServices implements ServiceStack.Operations {
             return;
         }
         Path cursorFile = data.resolve("mysql-" + settings.distribution() + ".cursor");
-        var command = wsl(true, "journalctl", "-u", "mysql.service", "--no-pager", "--quiet",
-                "--since", "7 days ago", "-n", "1000", "-o", "short-iso", "--show-cursor");
         String previous = Files.isRegularFile(cursorFile) ? Files.readString(cursorFile).strip() : "";
-        if (!previous.isEmpty()) {
-            command.add("--after-cursor=" + previous);
-        }
-        var result = capture(command);
+        var result = capture(wsl(true, mysqlJournalCommand(previous)));
         if (result.code() != 0) {
             throw new IOException("无法读取 mysql.service 日志");
         }
@@ -246,6 +241,12 @@ final class WindowsServices implements ServiceStack.Operations {
             Files.writeString(cursorFile, current);
         }
         syncMysqlErrorFile();
+    }
+
+    static String[] mysqlJournalCommand(String previous) {
+        String start = previous.isEmpty() ? "--since=7 days ago" : "--after-cursor=" + previous;
+        return new String[]{"journalctl", "-u", "mysql.service", "--no-pager", "--quiet",
+                start, "-n", "1000", "-o", "short-iso", "--show-cursor"};
     }
 
     private void syncMysqlErrorFile() throws IOException {
@@ -326,8 +327,8 @@ final class WindowsServices implements ServiceStack.Operations {
             throw new IOException(description + "文件过大");
         }
         String result = Files.readString(Path.of(path)).strip();
-        if (result.isEmpty() || result.lines().count() != 1) {
-            throw new IOException(description + "文件须包含单行内容");
+        if (result.isEmpty() || result.indexOf('\0') >= 0 || result.lines().count() != 1) {
+            throw new IOException(description + "文件须包含单行 UTF-8 纯文本");
         }
         return result;
     }

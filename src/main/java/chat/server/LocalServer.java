@@ -35,6 +35,7 @@ public final class LocalServer {
             Files.deleteIfExists(stop);
             Database database = Database.offline(directory);
             database.initSchema();
+            database.recoverInterruptedTransfers();
             byte[] random = new byte[32];
             new SecureRandom().nextBytes(random);
             String token = HexFormat.of().formatHex(random);

@@ -20,9 +20,7 @@ public final class FilePump {
     }
 
     public static void send(Endpoint targetServer, String username, String transferId, File file, long length) {
-        Socket socket = null;
-        try {
-            socket = targetServer.open();
+        try (Socket socket = targetServer.open()) {
             OutputStream output = socket.getOutputStream();
             Wire.send(output, hello(username, transferId, "sender"));
             try (InputStream input = new FileInputStream(file)) {
@@ -30,39 +28,35 @@ public final class FilePump {
             }
         } catch (IOException ignored) {
             return;
-        } finally {
-            close(socket);
         }
     }
 
     public static void receive(Endpoint targetServer, String username, String transferId, Path target, long length) {
-        Socket socket = null;
         boolean created = false;
-        boolean complete = false;
-        try {
-            socket = targetServer.open();
-            Wire.send(socket.getOutputStream(), hello(username, transferId, "receiver"));
+        boolean saved = false;
+        try (Socket socket = targetServer.open()) {
+            OutputStream response = socket.getOutputStream();
+            Wire.send(response, hello(username, transferId, "receiver").put("confirmSave", true));
             Path parent = target.getParent();
             if (parent != null) {
                 Files.createDirectories(parent);
             }
-            try (InputStream input = socket.getInputStream();
-                 OutputStream fileOut = Files.newOutputStream(
-                         target,
-                         StandardOpenOption.CREATE_NEW,
-                         StandardOpenOption.WRITE)) {
+            try (OutputStream fileOut = Files.newOutputStream(target, StandardOpenOption.CREATE_NEW,
+                    StandardOpenOption.WRITE)) {
                 created = true;
-                complete = copyExact(input, fileOut, length);
+                if (!copyExact(socket.getInputStream(), fileOut, length)) {
+                    return;
+                }
             }
-            if (!complete) {
-                Files.deleteIfExists(target);
-            }
+            saved = true;
+            response.write(Wire.FILE_SAVED);
+            response.flush();
         } catch (IOException ignored) {
-            if (created) {
+            // A lost acknowledgement must not remove a successfully saved file.
+        } finally {
+            if (created && !saved) {
                 deleteQuiet(target);
             }
-        } finally {
-            close(socket);
         }
     }
 
@@ -87,17 +81,6 @@ public final class FilePump {
         }
         output.flush();
         return true;
-    }
-
-    private static void close(Socket socket) {
-        if (socket == null) {
-            return;
-        }
-        try {
-            socket.close();
-        } catch (IOException ignored) {
-            return;
-        }
     }
 
     private static void deleteQuiet(Path target) {

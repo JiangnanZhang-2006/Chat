@@ -39,6 +39,32 @@ class ServiceStackTest {
     }
 
     @Test
+    void uncheckedStartupErrorAlsoRollsBack() {
+        var operations = new Fixture();
+        operations.invalidStart = TUNNEL;
+        var stack = new ServiceStack(operations);
+        assertThrows(IllegalArgumentException.class, stack::start);
+        assertTrue(operations.running.isEmpty());
+        assertFalse(stack.claimed());
+    }
+
+    @Test
+    void retryingFailedRollbackDoesNotClaimPreexistingMysql() throws Exception {
+        var operations = new Fixture();
+        operations.running.add(MYSQL);
+        operations.failStart = TUNNEL;
+        operations.failStop = CHAT;
+        var stack = new ServiceStack(operations);
+        assertThrows(IOException.class, stack::start);
+        assertTrue(stack.claimed());
+        assertEquals(List.of(CHAT), stack.stopOrder());
+        operations.failStop = null;
+        stack.stop();
+        assertEquals(EnumSet.of(MYSQL), operations.running);
+        assertFalse(stack.claimed());
+    }
+
+    @Test
     void failedStopKeepsDependenciesAndCanBeRetried() throws Exception {
         var operations = new Fixture();
         var stack = new ServiceStack(operations);
@@ -46,6 +72,7 @@ class ServiceStackTest {
         operations.failStop = CHAT;
         assertThrows(IOException.class, stack::stop);
         assertTrue(stack.claimed());
+        assertEquals(List.of(CHAT, MYSQL), stack.stopOrder());
         assertEquals(EnumSet.of(CHAT, MYSQL), operations.running);
         operations.failStop = null;
         stack.stop();
@@ -65,6 +92,7 @@ class ServiceStackTest {
         final EnumSet<Service> running = EnumSet.noneOf(Service.class);
         final List<String> events = new ArrayList<>();
         Service failStart;
+        Service invalidStart;
         Service failStop;
         boolean external;
 
@@ -82,6 +110,7 @@ class ServiceStackTest {
         public void start(Service service) throws IOException {
             events.add("start " + service);
             running.add(service);
+            if (service == invalidStart) { throw new IllegalArgumentException("Invalid environment variable"); }
             if (service == failStart) { throw new IOException("Startup failed"); }
         }
 
