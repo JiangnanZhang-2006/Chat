@@ -1,6 +1,8 @@
 package chat.server.db;
 
 import chat.protocol.GroupLine;
+import chat.protocol.HistoryPage;
+import chat.protocol.Msg;
 import chat.protocol.PieceQuotes;
 import chat.protocol.Quote;
 
@@ -10,7 +12,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class GroupDatabase {
     private static final String FILE_VISIBLE =
@@ -18,6 +23,11 @@ public final class GroupDatabase {
                     + "SELECT 1 FROM group_file_state s WHERE s.message_id = group_message.id AND s.username = ?)) ";
     private static final String NOT_HIDDEN =
             " AND NOT EXISTS (SELECT 1 FROM group_message_hide h WHERE h.message_id = group_message.id AND h.username = ?) ";
+    private static final String VISIBLE_HISTORY =
+            "SELECT id, group_id, from_username, time_ms, kind, body, target_username, quote_id, quote_name, "
+                    + "quote_text, quote_gone, piece_quotes FROM group_message "
+                    + "WHERE group_id = ? AND (target_username IS NULL OR target_username = ? "
+                    + "OR (kind = 'ding' AND from_username = ?)) " + FILE_VISIBLE + NOT_HIDDEN;
 
     public record Seat(String username, String role, long joined, long left, boolean hidden, long lastRead) {
     }
@@ -378,28 +388,79 @@ public final class GroupDatabase {
     }
 
     public List<StoredLine> history(String groupId, String viewer) throws SQLException {
-        try (Connection connection = database.connect();
-             PreparedStatement statement = connection.prepareStatement(
-                     "SELECT id, group_id, from_username, time_ms, kind, body, target_username, quote_id, quote_name, quote_text, quote_gone, piece_quotes FROM group_message "
-                             + "WHERE group_id = ? AND (target_username IS NULL OR target_username = ? "
-                             + "OR (kind = 'ding' AND from_username = ?)) "
-                             + FILE_VISIBLE
-                             + NOT_HIDDEN
-                             + "ORDER BY time_ms ASC, id ASC")) {
-            statement.setString(1, groupId);
-            statement.setString(2, viewer);
-            statement.setString(3, viewer);
-            statement.setString(4, viewer);
-            statement.setString(5, viewer);
-            statement.setString(6, viewer);
-            try (ResultSet rs = statement.executeQuery()) {
-                List<StoredLine> lines = new ArrayList<>();
-                while (rs.next()) {
-                    lines.add(readLine(rs));
-                }
-                return lines;
+        try (Connection connection = database.connect()) {
+            return HistoryQuery.query(connection, VISIBLE_HISTORY + "ORDER BY time_ms ASC, id ASC",
+                    historyParams(groupId, viewer), List.of(), GroupDatabase::readLine);
+        }
+    }
+
+    public Msg historyPage(String viewer, HistoryPage.Request request) throws SQLException {
+        try (Connection connection = database.connect()) {
+            var page = HistoryQuery.page(connection, VISIBLE_HISTORY, historyParams(request.conversation(), viewer),
+                    request, GroupDatabase::readLine, StoredLine::time);
+            return request.result(true, page.found(), page.older(), page.newer())
+                    .putLines(enrichPage(connection, page.rows(), viewer));
+        }
+    }
+
+    private static List<String> historyParams(String groupId, String viewer) {
+        return List.of(groupId, viewer, viewer, viewer, viewer, viewer);
+    }
+
+    private record FileInfo(String name, long length, int pending, int waiting, String status) {}
+
+    private static List<GroupLine> enrichPage(Connection connection, List<StoredLine> rows, String viewer)
+            throws SQLException {
+        List<String> texts = rows.stream().filter(row -> "text".equals(row.kind)).map(StoredLine::id).toList();
+        List<String> files = rows.stream().filter(row -> "file".equals(row.kind)).map(StoredLine::id).toList();
+        var unread = new HashMap<String, Integer>();
+        var fileInfo = new HashMap<String, FileInfo>();
+        if (!texts.isEmpty()) {
+            String sql = "SELECT m.id, COUNT(*) AS unread FROM group_message m "
+                    + "JOIN group_member s ON s.group_id = m.group_id AND s.username <> m.from_username "
+                    + "AND (s.left_ms IS NULL OR s.left_ms = 0) AND s.hidden = 0 AND s.joined_ms <= m.time_ms "
+                    + "LEFT JOIN group_read r ON r.message_id = m.id AND r.username = s.username "
+                    + "WHERE r.message_id IS NULL AND m.id IN (" + parameters(texts.size()) + ") GROUP BY m.id";
+            for (var entry : HistoryQuery.query(connection, sql, texts, List.of(),
+                    row -> Map.entry(row.getString(1), row.getInt(2)))) {
+                unread.put(entry.getKey(), entry.getValue());
             }
         }
+        if (!files.isEmpty()) {
+            String sql = "SELECT f.message_id, f.filename, f.file_length, "
+                    + "SUM(CASE WHEN s.status <> 'done' THEN 1 ELSE 0 END) AS pending, "
+                    + "SUM(CASE WHEN s.status = 'waiting' THEN 1 ELSE 0 END) AS waiting, "
+                    + "MAX(CASE WHEN s.username = ? THEN s.status ELSE '' END) AS viewer_status "
+                    + "FROM group_file f LEFT JOIN group_file_state s ON s.message_id = f.message_id "
+                    + "WHERE f.message_id IN (" + parameters(files.size()) + ") "
+                    + "GROUP BY f.message_id, f.filename, f.file_length";
+            var params = new ArrayList<String>();
+            params.add(viewer);
+            params.addAll(files);
+            for (var entry : HistoryQuery.query(connection, sql, params, List.of(), row -> Map.entry(row.getString(1),
+                    new FileInfo(row.getString(2), row.getLong(3), row.getInt(4), row.getInt(5), row.getString(6))))) {
+                fileInfo.put(entry.getKey(), entry.getValue());
+            }
+        }
+        var lines = new ArrayList<GroupLine>(rows.size());
+        for (StoredLine row : rows) {
+            GroupLine line;
+            if ("file".equals(row.kind)) {
+                FileInfo file = fileInfo.getOrDefault(row.id, new FileInfo(row.body, 0, 0, 0, ""));
+                boolean sender = viewer.equals(row.from);
+                line = new GroupLine(row.id, row.from, row.time, row.kind, row.body, row.target, 0, file.name,
+                        file.length, sender ? "" : file.status, sender ? file.pending : 0, sender ? file.waiting : 0);
+            } else {
+                line = new GroupLine(row.id, row.from, row.time, row.kind, row.body, row.target,
+                        unread.getOrDefault(row.id, 0));
+            }
+            lines.add(quoted(line, row));
+        }
+        return lines;
+    }
+
+    private static String parameters(int count) {
+        return String.join(",", Collections.nCopies(count, "?"));
     }
 
     public StoredLine lastLine(String groupId, String viewer) throws SQLException {
@@ -478,10 +539,12 @@ public final class GroupDatabase {
         try (Connection connection = database.connect();
              PreparedStatement statement = connection.prepareStatement(
                      "SELECT id FROM group_message WHERE group_id = ? AND kind = 'text' AND from_username <> ? "
-                             + "AND time_ms >= ? AND target_username IS NULL")) {
+                             + "AND time_ms >= ? AND target_username IS NULL AND NOT EXISTS "
+                             + "(SELECT 1 FROM group_read r WHERE r.message_id = group_message.id AND r.username = ?)")) {
             statement.setString(1, groupId);
             statement.setString(2, username);
             statement.setLong(3, seat.joined);
+            statement.setString(4, username);
             try (ResultSet rs = statement.executeQuery()) {
                 while (rs.next()) {
                     ids.add(rs.getString("id"));

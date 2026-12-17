@@ -1,0 +1,20 @@
+.root {
+    -fx-font-family: "Segoe UI";
+    -fx-font-size: 14px;
+    -fx-background-color: #f5f7fb;
+    -fx-text-fill: #162437;
+}
+
+.manager-heading { -fx-font-size: 25px; -fx-font-weight: bold; }
+.manager-card {
+    -fx-background-color: white;
+    -fx-background-radius: 10px;
+    -fx-border-color: #dde5ef;
+    -fx-border-radius: 10px;
+    -fx-padding: 10px 14px;
+}
+.manager-card-label { -fx-text-fill: #485c74; }
+.manager-state { -fx-text-fill: #162437; -fx-font-weight: bold; }
+.manager-start { -fx-background-color: #235bb0; -fx-text-fill: white; }
+.manager-notice { -fx-text-fill: #425870; }
+.manager-log { -fx-font-family: "Cascadia Mono", monospace; -fx-font-size: 13px; }

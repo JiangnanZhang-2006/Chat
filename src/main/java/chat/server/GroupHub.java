@@ -5,6 +5,7 @@ import chat.protocol.ChatTexts;
 import chat.protocol.GroupLine;
 import chat.protocol.GroupMember;
 import chat.protocol.GroupView;
+import chat.protocol.HistoryPage;
 import chat.protocol.Quote;
 import chat.protocol.Msg;
 import chat.protocol.Wire;
@@ -483,6 +484,13 @@ final class GroupHub {
             lines.add(groups.toLine(stored, session.username()));
         }
         Wire.send(session.out(), Msg.of("group_history_result").put("groupId", groupId).putLines(lines));
+    }
+
+    Msg historyPage(Session session, HistoryPage.Request request) throws SQLException {
+        if (current(session.username(), request.conversation()) == null) {
+            return request.result(false, false, false, false);
+        }
+        return groups.historyPage(session.username(), request);
     }
 
     private void readers(Session session, String id) throws SQLException, IOException {

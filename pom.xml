@@ -11,9 +11,10 @@
     <name>Chat</name>
 
     <properties>
-        <revision>1.0.8</revision>
+        <revision>1.0.9</revision>
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <chat.build.directory>${project.basedir}/target</chat.build.directory>
     </properties>
 
     <dependencies>
@@ -52,6 +53,7 @@
     </dependencies>
 
     <build>
+        <directory>${chat.build.directory}</directory>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

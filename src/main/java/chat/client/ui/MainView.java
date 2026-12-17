@@ -45,6 +45,7 @@ import chat.protocol.ChatTexts;
 import chat.protocol.GroupLine;
 import chat.protocol.GroupMember;
 import chat.protocol.GroupView;
+import chat.protocol.HistoryPage;
 import chat.protocol.Outgoing;
 import chat.protocol.PersonView;
 import chat.protocol.PieceQuotes;
@@ -57,6 +58,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.function.Supplier;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -65,12 +67,38 @@ import java.util.Set;
 import java.util.UUID;
 
 public final class MainView {
+    private static final int CACHED_THREADS = 16;
+    private static final int MAX_LOADED_ROWS = 100;
     private final ShellActions actions;
     private final String self;
     private final Map<String, Person> people = new LinkedHashMap<>();
     private final Map<String, Room> rooms = new LinkedHashMap<>();
     private final List<Item> items = new ArrayList<>();
     private final List<GroupLine> groupItems = new ArrayList<>();
+    private final Map<String, CachedThread> historyCache = new LinkedHashMap<>(16, 0.75f, true);
+    private final Label historyStatus = new Label();
+    private final Button historyAction = new Button("回到最新");
+    private final javafx.animation.PauseTransition historyTimeout =
+            new javafx.animation.PauseTransition(javafx.util.Duration.seconds(12));
+    private long historyTicket;
+    private long historyLayout;
+    private boolean historyOlder;
+    private boolean historyNewer;
+    private boolean historyLayoutPending;
+    private boolean historyAutoFill;
+    private ViewAnchor scheduledAnchor = ViewAnchor.BOTTOM;
+    private PendingPage pendingPage;
+    private PendingPage failedPage;
+
+    private record ViewAnchor(String id, double offset, boolean bottom) {
+        private static final ViewAnchor BOTTOM = new ViewAnchor("", 0, true);
+    }
+
+    private record CachedThread(List<Item> messages, List<GroupLine> lines, ViewAnchor anchor,
+                                boolean older, boolean newer) {}
+
+    private record PendingPage(HistoryPage.Request request, boolean locate, boolean fill,
+                               Map<String, ChatRecord> privateBefore, Map<String, GroupLine> groupBefore) {}
     private final TextField search = new TextField();
     private final Button addFriends = new Button("添加朋友");
     private final Button startGroup = new Button("发起群聊");
@@ -490,7 +518,10 @@ public final class MainView {
         }
         people.clear();
         people.putAll(next);
+        historyCache.keySet().removeIf(key -> key.startsWith("u:") && !people.containsKey(key.substring(2)));
         if (!selected.isEmpty() && !people.containsKey(selected)) {
+            historyCache.remove(chatKey());
+            cancelHistoryPage();
             selected = "";
             items.clear();
             leavePick();
@@ -549,11 +580,14 @@ public final class MainView {
                 rooms.put(group.id(), new Room(group));
             }
         }
+        historyCache.keySet().removeIf(key -> key.startsWith("g:") && !rooms.containsKey(key.substring(2)));
         if (!selectedGroup.isEmpty() && !rooms.containsKey(selectedGroup)) {
+            cancelHistoryPage();
             selectedGroup = "";
             groupItems.clear();
             leavePick();
             showThread();
+            renderMessages(false);
         } else if (membersOpen) {
             refreshMembers();
         }
@@ -584,7 +618,9 @@ public final class MainView {
 
     public void dropGroup(String groupId) {
         rooms.remove(groupId);
+        historyCache.remove("g:" + groupId);
         if (groupId != null && groupId.equals(selectedGroup)) {
+            cancelHistoryPage();
             selectedGroup = "";
             groupItems.clear();
             leavePick();
@@ -601,13 +637,18 @@ public final class MainView {
         if (groupId == null || !rooms.containsKey(groupId)) {
             return;
         }
-        if (!groupId.equals(selectedGroup) || !selected.isEmpty()) {
+        boolean switching = !groupId.equals(selectedGroup) || !selected.isEmpty();
+        if (switching) {
+            rememberHistory();
             leavePick();
         }
         contacts = false;
         selected = "";
         selectedGroup = groupId;
-        groupItems.clear();
+        ViewAnchor anchor = switching ? restoreHistoryCache() : readingAnchor();
+        if (!actions.supportsHistoryPages()) {
+            groupItems.clear();
+        }
         Room room = rooms.get(groupId);
         room.unread = 0;
         showThread();
@@ -615,8 +656,13 @@ public final class MainView {
         renderLists();
         renderHeader();
         renderComposer();
-        renderMessages(true);
-        actions.loadGroup(groupId);
+        if (actions.supportsHistoryPages()) {
+            renderHistory(anchor, "", false);
+            requestOpeningPage(anchor, true);
+        } else {
+            renderMessages(true);
+            actions.loadGroup(groupId);
+        }
     }
 
     public String openGroupId() {
@@ -655,35 +701,59 @@ public final class MainView {
     }
 
     public boolean appendGroupLines(String groupId, List<GroupLine> lines) {
-        if (!groupId.equals(selectedGroup) || lines == null) {
+        if (lines == null) {
             return false;
         }
+        if (!groupId.equals(selectedGroup)) {
+            CachedThread cached = historyCache.get("g:" + groupId);
+            if (cached != null) {
+                for (GroupLine line : lines) {
+                    for (int index = 0; index < cached.lines().size(); index++) {
+                        if (cached.lines().get(index).id().equals(line.id())) {
+                            cached.lines().set(index, line);
+                            break;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+        ViewAnchor anchor = readingAnchor();
         for (GroupLine line : lines) {
-            upsertGroupLine(line);
+            if (!historyNewer || groupItems.stream().anyMatch(item -> item.id().equals(line.id()))) {
+                upsertGroupLine(line);
+            }
             if ("recall".equals(line.kind())) {
                 fadeOpenQuotes(line.id());
             }
         }
-        syncPreview();
+        if (!historyNewer) {
+            syncPreview();
+        }
         renderLists();
-        renderMessages(true);
+        renderMessages(!actions.supportsHistoryPages() || (!historyNewer && anchor.bottom()));
         return true;
     }
 
     public void groupReceipt(String groupId, String messageId, int unread) {
-        if (!groupId.equals(selectedGroup)) {
+        boolean active = groupId.equals(selectedGroup);
+        CachedThread cached = active ? null : historyCache.get("g:" + groupId);
+        if (!active && cached == null) {
             return;
         }
-        for (int index = 0; index < groupItems.size(); index++) {
-            GroupLine line = groupItems.get(index);
+        List<GroupLine> source = active ? groupItems : cached.lines();
+        for (int index = 0; index < source.size(); index++) {
+            GroupLine line = source.get(index);
             if (!messageId.equals(line.id())) {
                 continue;
             }
-            groupItems.set(index, new GroupLine(
+            source.set(index, new GroupLine(
                     line.id(), line.from(), line.time(), line.kind(), line.body(), line.target(), unread,
                     line.filename(), line.length(), line.fileStatus(), line.pending(), line.waiting(),
                     line.quote(), line.pieceQuotes()));
-            renderMessages(false);
+            if (active) {
+                renderMessages(false);
+            }
             return;
         }
     }
@@ -707,7 +777,9 @@ public final class MainView {
         if (username == null || username.isEmpty()) {
             return;
         }
-        if (!selectedGroup.isEmpty() || !username.equals(selected)) {
+        boolean switching = !selectedGroup.isEmpty() || !username.equals(selected);
+        if (switching) {
+            rememberHistory();
             leavePick();
         }
         contacts = false;
@@ -717,14 +789,246 @@ public final class MainView {
         if (person != null) {
             person.unread = 0;
         }
-        items.clear();
+        ViewAnchor anchor = switching ? restoreHistoryCache() : readingAnchor();
+        if (!actions.supportsHistoryPages()) {
+            items.clear();
+        }
         showThread();
         renderRail();
         renderLists();
         renderHeader();
         renderComposer();
-        renderMessages(true);
-        actions.open(username);
+        if (actions.supportsHistoryPages()) {
+            renderHistory(anchor, "", false);
+            requestOpeningPage(anchor, true);
+        } else {
+            renderMessages(true);
+            actions.open(username);
+        }
+    }
+
+    private void rememberHistory() {
+        if (!actions.supportsHistoryPages() || chatKey().isEmpty()) {
+            return;
+        }
+        boolean group = !selectedGroup.isEmpty();
+        historyCache.put(chatKey(), new CachedThread(group ? List.of() : new ArrayList<>(items),
+                group ? new ArrayList<>(groupItems) : List.of(), readingAnchor(), historyOlder, historyNewer));
+        while (historyCache.size() > CACHED_THREADS) {
+            historyCache.remove(historyCache.keySet().iterator().next());
+        }
+    }
+
+    private ViewAnchor restoreHistoryCache() {
+        cancelHistoryPage();
+        items.clear();
+        groupItems.clear();
+        CachedThread cached = historyCache.remove(chatKey());
+        historyOlder = cached != null && cached.older();
+        historyNewer = cached != null && cached.newer();
+        if (cached == null) {
+            return ViewAnchor.BOTTOM;
+        }
+        if (!selectedGroup.isEmpty()) {
+            int end = cachedEnd(cached.lines(), GroupLine::id, cached.anchor());
+            int start = Math.max(0, end - HistoryPage.SIZE);
+            groupItems.addAll(cached.lines().subList(start, end));
+            historyOlder |= start > 0;
+            historyNewer |= end < cached.lines().size();
+        } else {
+            int end = cachedEnd(cached.messages(), item -> item.record.id(), cached.anchor());
+            int start = Math.max(0, end - HistoryPage.SIZE);
+            items.addAll(cached.messages().subList(start, end));
+            if (cached.anchor().bottom()) {
+                cached.messages().subList(0, start).stream().filter(item -> item.pending).forEach(items::add);
+                items.sort(Comparator.comparingLong(item -> item.record.time()));
+            }
+            historyOlder |= start > 0;
+            historyNewer |= end < cached.messages().size();
+        }
+        return cached.anchor();
+    }
+
+    private static <T> int cachedEnd(List<T> rows, java.util.function.Function<T, String> id, ViewAnchor anchor) {
+        if (!anchor.bottom()) {
+            for (int index = 0; index < rows.size(); index++) {
+                if (anchor.id().equals(id.apply(rows.get(index)))) {
+                    return Math.min(rows.size(), index + HistoryPage.SIZE / 2);
+                }
+            }
+        }
+        return rows.size();
+    }
+
+    private void cancelHistoryPage() {
+        historyTimeout.stop();
+        pendingPage = null;
+        failedPage = null;
+        historyStatus.setText("");
+        historyLayout++;
+        historyLayoutPending = false;
+        historyAutoFill = false;
+    }
+
+    public void refreshHistoryPage() {
+        if (!chatKey().isEmpty()) {
+            requestOpeningPage(readingAnchor(), true);
+        }
+    }
+
+    private void requestOpeningPage(ViewAnchor anchor, boolean markRead) {
+        if (!anchor.bottom() && !anchor.id().isEmpty()) {
+            requestPage(HistoryPage.Mode.AROUND, anchor.id(), 0, false, true, markRead);
+        } else {
+            requestPage(HistoryPage.Mode.LATEST, "", 0, false, true, markRead);
+        }
+    }
+
+    private void requestPage(HistoryPage.Mode mode, String anchor, long stamp, boolean locate, boolean fill,
+                             boolean markRead) {
+        boolean group = !selectedGroup.isEmpty();
+        String conversation = group ? selectedGroup : selected;
+        if (conversation.isEmpty()) {
+            return;
+        }
+        var request = new HistoryPage.Request(++historyTicket, conversation, group, mode, stamp, anchor);
+        var privateBefore = new HashMap<String, ChatRecord>();
+        var groupBefore = new HashMap<String, GroupLine>();
+        if (group) {
+            groupItems.forEach(line -> groupBefore.put(line.id(), line));
+        } else {
+            items.forEach(item -> privateBefore.put(item.record.id(), item.record));
+        }
+        pendingPage = new PendingPage(request, locate, fill, privateBefore, groupBefore);
+        failedPage = null;
+        historyStatus.setText(mode == HistoryPage.Mode.BEFORE ? "正在加载更早的消息…" : "正在同步消息…");
+        updateHistoryControls();
+        historyTimeout.setOnFinished(event -> {
+            failedPage = pendingPage;
+            pendingPage = null;
+            historyStatus.setText("加载超时");
+            updateHistoryControls();
+        });
+        historyTimeout.playFromStart();
+        actions.historyPage(request, markRead);
+    }
+
+    private void loadEarlier() {
+        if (!actions.supportsHistoryPages() || !historyOlder || pendingPage != null || failedPage != null
+                || historyLayoutPending) {
+            return;
+        }
+        if (!selectedGroup.isEmpty() && !groupItems.isEmpty()) {
+            GroupLine first = groupItems.getFirst();
+            requestPage(HistoryPage.Mode.BEFORE, first.id(), first.time(), false, false, false);
+        } else if (!selected.isEmpty() && !items.isEmpty()) {
+            ChatRecord first = items.getFirst().record;
+            requestPage(HistoryPage.Mode.BEFORE, first.id(), first.time(), false, false, false);
+        }
+    }
+
+    public void showHistoryPage(HistoryPage.Reply reply) {
+        PendingPage pending = pendingPage;
+        String expected = reply.group() ? selectedGroup : selected;
+        if (pending == null || reply.ticket() != pending.request().ticket()
+                || reply.group() != pending.request().group() || !reply.conversation().equals(expected)) {
+            return;
+        }
+        historyTimeout.stop();
+        pendingPage = null;
+        historyStatus.setText("");
+        if (!reply.allowed()) {
+            items.clear();
+            groupItems.clear();
+            historyOlder = false;
+            historyNewer = false;
+            historyStatus.setText("此会话的消息已不可用");
+            renderHistory(ViewAnchor.BOTTOM, "", false);
+            return;
+        }
+        HistoryPage.Mode mode = pending.request().mode();
+        if (!reply.found()) {
+            if (pending.locate()) {
+                historyStatus.setText("原消息已不可见");
+                updateHistoryControls();
+            } else {
+                requestPage(HistoryPage.Mode.LATEST, "", 0, false, true, false);
+            }
+            return;
+        }
+        ViewAnchor view = readingAnchor();
+        boolean prepend = mode == HistoryPage.Mode.BEFORE;
+        historyOlder = reply.older();
+        if (!prepend) {
+            historyNewer = reply.newer();
+        }
+        if (reply.group()) {
+            mergeGroupPage(reply.lines(), pending.groupBefore(), prepend);
+        } else {
+            mergePrivatePage(reply.messages(), pending.privateBefore(), prepend);
+        }
+        trimOlderView(prepend, view);
+        if (mode == HistoryPage.Mode.LATEST) {
+            view = ViewAnchor.BOTTOM;
+        }
+        renderHistory(view, pending.locate() ? pending.request().anchor() : "", pending.fill(), prepend);
+        renderComposer();
+    }
+
+    private void mergePrivatePage(List<ChatRecord> page, Map<String, ChatRecord> before, boolean prepend) {
+        var combined = new LinkedHashMap<String, Item>();
+        for (ChatRecord record : page) {
+            combined.put(record.id(), new Item(record, false));
+        }
+        for (Item item : items) {
+            String id = item.record.id();
+            ChatRecord previous = before.remove(id);
+            if (prepend || (combined.containsKey(id) && !item.record.equals(previous))
+                    || (!combined.containsKey(id) && ((!historyNewer && previous == null) || item.pending))) {
+                combined.put(id, item);
+            }
+        }
+        before.keySet().forEach(combined::remove);
+        items.clear();
+        items.addAll(combined.values());
+        items.sort(Comparator.comparingLong((Item item) -> item.record.time()).thenComparing(item -> item.record.id()));
+    }
+
+    private void mergeGroupPage(List<GroupLine> page, Map<String, GroupLine> before, boolean prepend) {
+        var combined = new LinkedHashMap<String, GroupLine>();
+        page.forEach(line -> combined.put(line.id(), line));
+        for (GroupLine line : groupItems) {
+            GroupLine previous = before.remove(line.id());
+            if (prepend || (!historyNewer && previous == null)
+                    || (combined.containsKey(line.id()) && !line.equals(previous))) {
+                combined.put(line.id(), line);
+            }
+        }
+        before.keySet().forEach(combined::remove);
+        groupItems.clear();
+        groupItems.addAll(combined.values());
+        groupItems.sort(Comparator.comparingLong(GroupLine::time).thenComparing(GroupLine::id));
+    }
+
+    private void trimOlderView(boolean prepend, ViewAnchor view) {
+        if (!prepend || view.bottom()) {
+            return;
+        }
+        if (!selectedGroup.isEmpty() && groupItems.size() > MAX_LOADED_ROWS) {
+            if (groupItems.subList(MAX_LOADED_ROWS - 1, groupItems.size()).stream()
+                    .anyMatch(row -> row.id().equals(view.id()))) {
+                return;
+            }
+            groupItems.subList(MAX_LOADED_ROWS, groupItems.size()).clear();
+            historyNewer = true;
+        } else if (selectedGroup.isEmpty() && items.size() > MAX_LOADED_ROWS) {
+            if (items.subList(MAX_LOADED_ROWS - 1, items.size()).stream()
+                    .anyMatch(row -> row.record.id().equals(view.id()))) {
+                return;
+            }
+            items.subList(MAX_LOADED_ROWS, items.size()).removeIf(item -> !item.pending);
+            historyNewer = true;
+        }
     }
 
     public void showHistory(String username, List<ChatRecord> records) {
@@ -792,6 +1096,7 @@ public final class MainView {
         Item item = find(id);
         if (item != null) {
             item.undelivered = false;
+            item.pending = false;
             ChatRecord was = item.record;
             item.record = copy(was, time > 0 ? time : was.time(), was.fileStatus(), was.read());
             Person person = people.get(peerOf(was));
@@ -818,17 +1123,24 @@ public final class MainView {
             return;
         }
         Set<String> wanted = new HashSet<>(ids);
+        for (CachedThread thread : historyCache.values()) {
+            markRead(thread.messages(), wanted);
+        }
+        if (markRead(items, wanted)) {
+            renderMessages(false);
+        }
+    }
+
+    private static boolean markRead(List<Item> thread, Set<String> wanted) {
         boolean changed = false;
-        for (Item item : items) {
+        for (Item item : thread) {
             if (!wanted.contains(item.record.id()) || item.record.read()) {
                 continue;
             }
             item.record = copy(item.record, item.record.time(), item.record.fileStatus(), true);
             changed = true;
         }
-        if (changed) {
-            renderMessages(false);
-        }
+        return changed;
     }
 
     public void noteIncoming(String username, String color, boolean online) {
@@ -907,6 +1219,7 @@ public final class MainView {
         }
         long nextTime = time > 0 ? time : item.record.time();
         item.undelivered = false;
+        item.pending = false;
         item.record = copy(item.record, nextTime, status == null ? "" : status, item.record.read());
         renderMessages(false);
     }
@@ -1010,11 +1323,17 @@ public final class MainView {
             person.time = record.time();
         }
         if (peer.equals(selected)) {
+            ViewAnchor anchor = readingAnchor();
             if (find(record.id()) == null) {
-                items.add(new Item(record, undelivered));
+                boolean pending = self.equals(record.from()) && pickable(record.kind());
+                if (!historyNewer || pending) {
+                    Item item = new Item(record, undelivered);
+                    item.pending = pending;
+                    items.add(item);
+                }
             }
             person.unread = 0;
-            renderMessages(true);
+            renderMessages(!actions.supportsHistoryPages() || (!historyNewer && anchor.bottom()));
         } else if (countUnread && find(record.id()) == null) {
             person.unread++;
         }
@@ -1108,6 +1427,14 @@ public final class MainView {
         scroll.vvalueProperty().addListener((obs, previous, value) -> {
             messageMenu.hide();
             cancelMarquee();
+            if (value.doubleValue() < previous.doubleValue() && nearHistoryTop(scroll)) {
+                loadEarlier();
+            }
+        });
+        scroll.addEventFilter(ScrollEvent.SCROLL, event -> {
+            if (event.getDeltaY() > 0 && nearHistoryTop(scroll)) {
+                loadEarlier();
+            }
         });
         scroll.addEventFilter(MouseEvent.MOUSE_PRESSED, this::onMarqueePress);
         scroll.addEventFilter(MouseEvent.MOUSE_DRAGGED, this::onMarqueeDrag);
@@ -1115,7 +1442,25 @@ public final class MainView {
         messageBox.setFillWidth(true);
         messageBox.setPadding(new Insets(16));
         empty.setMouseTransparent(true);
-        threadCenter.getChildren().addAll(scroll, empty, marqueePane);
+        historyStatus.getStyleClass().add("history-notice");
+        historyStatus.setMouseTransparent(true);
+        historyStatus.visibleProperty().bind(historyStatus.textProperty().isNotEmpty());
+        StackPane.setAlignment(historyStatus, Pos.TOP_CENTER);
+        StackPane.setMargin(historyStatus, new Insets(5));
+        historyAction.getStyleClass().add("history-action");
+        StackPane.setAlignment(historyAction, Pos.BOTTOM_RIGHT);
+        StackPane.setMargin(historyAction, new Insets(0, 16, 8, 0));
+        historyAction.setOnAction(event -> {
+            if (failedPage != null) {
+                PendingPage failed = failedPage;
+                HistoryPage.Request previous = failed.request();
+                requestPage(previous.mode(), previous.anchor(), previous.time(), failed.locate(), failed.fill(), false);
+            } else {
+                requestPage(HistoryPage.Mode.LATEST, "", 0, false, true, true);
+            }
+        });
+        historyAction.setVisible(false);
+        threadCenter.getChildren().addAll(scroll, empty, marqueePane, historyStatus, historyAction);
         thread.sceneProperty().addListener((obs, previous, scene) -> {
             if (previous != null) {
                 previous.removeEventFilter(KeyEvent.KEY_PRESSED, this::onPickEscape);
@@ -1463,6 +1808,9 @@ public final class MainView {
         if (picking || id == null || id.isEmpty()) {
             return;
         }
+        if (actions.supportsHistoryPages()) {
+            requestPage(HistoryPage.Mode.AROUND, id, 0, true, true, false);
+        }
         for (Node node : messageBox.getChildren()) {
             if (!id.equals(node.getProperties().get("msg"))) {
                 continue;
@@ -1501,32 +1849,141 @@ public final class MainView {
     }
 
     private void renderMessages(boolean stick) {
+        if (actions.supportsHistoryPages() && !chatKey().isEmpty()) {
+            renderHistory(stick ? ViewAnchor.BOTTOM : readingAnchor(), "", false);
+            return;
+        }
+        paintMessageRows(false);
+        updateHistoryControls();
+        if (stick) {
+            String key = chatKey();
+            javafx.application.Platform.runLater(() -> {
+                ScrollPane scroll = messageScroll();
+                if (scroll != null && key.equals(chatKey())) {
+                    scroll.setVvalue(1);
+                }
+            });
+        }
+    }
+
+    private void paintMessageRows(boolean keepLoadedRows) {
         messageMenu.hide();
+        var previousRows = new HashMap<String, Node>();
+        if (keepLoadedRows) {
+            for (Node row : messageBox.getChildren()) {
+                if (row.getProperties().get("msg") instanceof String id) {
+                    previousRows.put(id, row);
+                }
+            }
+        }
+        Map<String, HBox> previousPicks = keepLoadedRows ? new HashMap<>(pickRows) : Map.of();
         pickRows.clear();
         prunePicked();
-        messageBox.getChildren().clear();
+        var rows = new ArrayList<Node>();
         if (!selectedGroup.isEmpty()) {
             for (GroupLine line : groupItems) {
                 if ("system".equals(line.kind()) && "群已解散".equals(line.body())) {
                     continue;
                 }
-                messageBox.getChildren().add(groupLine(line));
+                rows.add(historyRow(line.id(), previousRows.get(line.id()), previousPicks, () -> groupLine(line)));
             }
         } else {
             for (Item item : items) {
-                messageBox.getChildren().add(line(item));
+                String id = item.record.id();
+                rows.add(historyRow(id, previousRows.get(id), previousPicks, () -> line(item)));
             }
         }
+        messageBox.getChildren().setAll(rows);
         joinPicked();
         refreshPickCopy();
-        if (stick) {
-            javafx.application.Platform.runLater(() -> {
-                ScrollPane scroll = messageScroll();
-                if (scroll != null) {
-                    scroll.setVvalue(1);
-                }
-            });
+    }
+
+    private Node historyRow(String id, Node existing, Map<String, HBox> previousPicks, Supplier<Node> create) {
+        if (existing != null) {
+            HBox pick = previousPicks.get(id);
+            if (pick != null) {
+                pickRows.put(id, pick);
+            }
+            return existing;
         }
+        Node row = create.get();
+        row.getProperties().put("msg", id);
+        return row;
+    }
+
+    private boolean nearHistoryTop(ScrollPane scroll) {
+        double distance = Math.max(0, messageBox.getHeight() - scroll.getViewportBounds().getHeight());
+        return scroll.getVvalue() * distance < 60;
+    }
+
+    private ViewAnchor readingAnchor() {
+        if (historyLayoutPending) {
+            return scheduledAnchor;
+        }
+        ScrollPane scroll = messageScroll();
+        if (scroll == null || messageBox.getChildren().isEmpty()) {
+            return ViewAnchor.BOTTOM;
+        }
+        double range = Math.max(0, messageBox.getHeight() - scroll.getViewportBounds().getHeight());
+        double top = scroll.getVvalue() * range;
+        if (range - top < 12 && !historyNewer) {
+            return ViewAnchor.BOTTOM;
+        }
+        for (Node node : messageBox.getChildren()) {
+            if (node.getBoundsInParent().getMaxY() > top && node.getProperties().get("msg") instanceof String id) {
+                return new ViewAnchor(id, top - node.getBoundsInParent().getMinY(), false);
+            }
+        }
+        return ViewAnchor.BOTTOM;
+    }
+
+    private void renderHistory(ViewAnchor anchor, String locate, boolean fill) {
+        renderHistory(anchor, locate, fill, false);
+    }
+
+    private void renderHistory(ViewAnchor anchor, String locate, boolean fill, boolean keepLoadedRows) {
+        final ViewAnchor position = locate.isEmpty() ? anchor : new ViewAnchor(locate, 0, false);
+        scheduledAnchor = position;
+        historyLayoutPending = true;
+        historyAutoFill |= fill;
+        long layout = ++historyLayout;
+        paintMessageRows(keepLoadedRows);
+        updateHistoryControls();
+        javafx.application.Platform.runLater(() -> {
+            ScrollPane scroll = messageScroll();
+            if (scroll == null || layout != historyLayout) {
+                return;
+            }
+            scroll.applyCss();
+            scroll.layout();
+            if (position.bottom()) {
+                scroll.setVvalue(1);
+            } else {
+                double range = messageBox.getHeight() - scroll.getViewportBounds().getHeight();
+                if (range > 0) {
+                    for (Node node : messageBox.getChildren()) {
+                        if (position.id().equals(node.getProperties().get("msg"))) {
+                            double y = node.getBoundsInParent().getMinY() + position.offset();
+                            scroll.setVvalue(Math.max(0, Math.min(1, y / range)));
+                            break;
+                        }
+                    }
+                }
+            }
+            historyLayoutPending = false;
+            boolean fillViewport = historyAutoFill;
+            historyAutoFill = false;
+            if (fillViewport && scroll.getViewportBounds().getHeight() > 0
+                    && messageBox.getHeight() <= scroll.getViewportBounds().getHeight()) {
+                loadEarlier();
+            }
+        });
+    }
+
+    private void updateHistoryControls() {
+        historyAction.setText(failedPage == null ? "回到最新" : "重试加载");
+        historyAction.setVisible(!chatKey().isEmpty() && (historyNewer || failedPage != null));
+        historyAction.setDisable(pendingPage != null);
     }
 
     private ScrollPane messageScroll() {
@@ -1926,6 +2383,10 @@ public final class MainView {
         String peer = peerOf(item.record);
         long time = item.record.time();
         items.remove(item);
+        CachedThread cached = historyCache.get("u:" + peer);
+        if (cached != null) {
+            cached.messages().remove(item);
+        }
         picked.remove(id);
         if (selectedGroup.isEmpty() && peer.equals(selected)) {
             syncPreview();
@@ -1973,6 +2434,9 @@ public final class MainView {
     }
 
     private void syncPreview() {
+        if (historyNewer && actions.supportsHistoryPages()) {
+            return;
+        }
         if (!selectedGroup.isEmpty()) {
             Room room = rooms.get(selectedGroup);
             if (room == null) {
@@ -2993,6 +3457,13 @@ public final class MainView {
                 return item;
             }
         }
+        for (CachedThread cached : historyCache.values()) {
+            for (Item item : cached.messages()) {
+                if (id.equals(item.record.id())) {
+                    return item;
+                }
+            }
+        }
         return null;
     }
 
@@ -3756,6 +4227,7 @@ public final class MainView {
     private static final class Item {
         private ChatRecord record;
         private boolean undelivered;
+        private boolean pending;
 
         private Item(ChatRecord record, boolean undelivered) {
             this.record = record;
@@ -3800,6 +4272,10 @@ interface ShellActions {
     void showReaders(String messageId);
 
     void open(String username);
+
+    boolean supportsHistoryPages();
+
+    void historyPage(HistoryPage.Request request, boolean markRead);
 
     void sendText(String to, String text, String id, Quote quote, String pieces);
 

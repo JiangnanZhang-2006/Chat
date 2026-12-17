@@ -4,6 +4,7 @@ import chat.protocol.Avatar;
 import chat.protocol.ChatRecord;
 import chat.protocol.GroupLine;
 import chat.protocol.GroupView;
+import chat.protocol.HistoryPage;
 import chat.protocol.PersonView;
 import chat.protocol.Quote;
 import chat.protocol.SessionView;
@@ -38,6 +39,8 @@ public interface ClientListener {
     void onGroupFail(String message, String id);
 
     void onHistory(String username, List<ChatRecord> messages);
+
+    void onHistoryPage(HistoryPage.Reply reply);
 
     void onChatAck(String id, long time);
 

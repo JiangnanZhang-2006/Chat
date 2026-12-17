@@ -2,6 +2,7 @@ package chat.client;
 
 import javafx.application.Platform;
 import chat.protocol.Avatar;
+import chat.protocol.HistoryPage;
 import chat.protocol.Msg;
 import chat.protocol.Quote;
 import chat.protocol.Wire;
@@ -19,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 
 public final class ClientSession {
+    private boolean historyPages;
     private final ClientListener listener;
     private final SaveGate saves = new SaveGate();
     private final ConcurrentHashMap<String, File> outgoing = new ConcurrentHashMap<>();
@@ -82,6 +84,21 @@ public final class ClientSession {
 
     public void history(String username) {
         worker(() -> send(Msg.of("history").put("username", username)));
+    }
+
+    public boolean supportsHistoryPages() {
+        return historyPages;
+    }
+
+    public void historyPage(HistoryPage.Request request, boolean markRead) {
+        worker(() -> {
+            send(request.message());
+            if (markRead) {
+                Msg read = request.group() ? Msg.of("group_open").put("groupId", request.conversation())
+                        : Msg.of("read").put("username", request.conversation());
+                send(read);
+            }
+        });
     }
 
     public void read(String username) {
@@ -477,6 +494,7 @@ public final class ClientSession {
             case "login_result" -> deliverLogin(msg);
             case "refresh_result" -> deliverSnapshot(false, msg);
             case "history_result" -> listener.onHistory(msg.str("username"), msg.messages());
+            case "history_page_result" -> listener.onHistoryPage(HistoryPage.Reply.read(msg));
             case "chat_ack" -> listener.onChatAck(msg.str("id"), msg.lng("time"));
             case "chat" -> listener.onIncomingText(
                     msg.str("id"), msg.str("from"), msg.str("text"), msg.lng("time"), msg.quote(), msg.str("pieceQuotes"));
@@ -550,6 +568,7 @@ public final class ClientSession {
         if (!name.isEmpty()) {
             self = name;
         }
+        historyPages = msg.bool("historyPages");
         deliverSnapshot(true, msg);
     }
 

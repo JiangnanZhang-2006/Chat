@@ -36,7 +36,7 @@ OTA 试装工作流生成两个版本，使用一次性密钥和本地 HTTPS 源
 发布时，将版本写入 `pom.xml` 并创建对应的 Git 标签和 GitHub Release 草稿。在该标签上手动运行 Desktop installers 工作流，构建、测试并将两个安装包附加到草稿。核对 `Chat-release-digests` 中的大小和 SHA-256 与 GitHub 草稿附件一致，再在本地签署清单。
 
 ```sh
-java packaging/SignUpdate.java sign-digests 1.0.8 /path/to/release-digests.txt /path/to/chat-update.txt /path/to/keys/private.txt
+java packaging/SignUpdate.java sign-digests 1.0.9 /path/to/release-digests.txt /path/to/chat-update.txt /path/to/keys/private.txt
 ```
 
 将 `chat-update.txt` 上传到同一个草稿，再发布为最新正式版。Chat 1.0.6 起支持正式 OTA。现有 1.0.3 或用一次性密钥构建的 OTA 试装版需手动安装一次正式版。
@@ -48,7 +48,7 @@ java packaging/SignUpdate.java sign-digests 1.0.8 /path/to/release-digests.txt /
 首次部署时，用有建表和修改表权限的迁移账号初始化。已有部署升级时，先停止在线服务并备份数据库，再执行同一个迁移命令。迁移命令使用独立的数据库配置文件：
 
 ```sh
-java -Dchat.db.config=/path/to/db-migration.properties -cp 'target/chat-1.0.8.jar:target/dependency/*' \
+java -Dchat.db.config=/path/to/db-migration.properties -cp 'target/chat-1.0.9.jar:target/dependency/*' \
   chat.server.ServerMain --init-db
 ```
 
@@ -57,7 +57,7 @@ java -Dchat.db.config=/path/to/db-migration.properties -cp 'target/chat-1.0.8.ja
 设置 `CHAT_TLS_KEYSTORE_PASSWORD` 后，用低权限应用账号的配置启动：
 
 ```sh
-java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.8.jar:target/dependency/*' \
+java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.9.jar:target/dependency/*' \
   chat.server.ServerMain --tls /path/to/online.p12
 ```
 
@@ -65,10 +65,24 @@ java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.8.jar:target/d
 
 服务端默认最多同时接受 128 个连接，可通过 `-Dchat.server.maxConnections` 调整。在线未登录的聊天连接有 30 秒时限。登录、注册和改密分别有全局频率限制，密码验证同时最多处理 4 个请求。同一账号 1 分钟内最多尝试 5 次密码验证，成功后重置计数。通过隧道转发时，账号限流仍然有效。
 
+### Windows 服务端管理器（Windows server manager）
+
+在 Windows 上用 JDK 21 构建到独立目录，完成后双击 `packaging/StartServerManager.cmd`。
+
+```powershell
+mvn -B "-Dchat.build.directory=target/server-manager" package dependency:copy-dependencies "-DincludeScope=runtime"
+```
+
+打开「配置」后，选择现有数据库配置、PKCS12 密钥库和对应的单行密码文件。填写 WSL 发行版、云端地址、单个 Chat 隧道 ID，并选择 Windows 版 SakuraFrp 的 `frpc.exe` 和单行访问密钥文件。管理器只保存文件路径，启动时通过子进程环境传递密钥。请将配置和密钥文件留在仓库外的个人目录。
+
+首次接管安排维护窗口。先停止手工启动的旧 Chat，同时在 SakuraLauncher 中停止对应的 Chat 隧道并关闭该隧道的自动启动，然后点「启动整套服务」。管理器只运行指定隧道。MySQL 使用所选 WSL 发行版里的 `mysql.service`，即使它已经运行，接管后也会随整套服务停止。停止顺序为隧道、Chat、MySQL，WSL 发行版保持运行。关窗前会要求确认，停服失败时窗口会保留。
+
+在日志页切换 Chat、MySQL 或隧道并搜索。日志存放在 `%LOCALAPPDATA%/ChatServerManager/logs`，按日轮转并保留最近 7 天。MySQL 日志从切换到 MySQL 日志页或接管服务时开始同步，来源是系统日志和 Ubuntu 默认的 MySQL 错误日志。
+
 ## 本地开发
 
 编译、测试和准备运行时依赖后，用以下命令打开客户端。Windows 上 classpath 分隔符为 `;`。
 
 ```sh
-java --enable-native-access=ALL-UNNAMED -cp 'target/chat-1.0.8.jar:target/dependency/*' chat.launch.DesktopMain
+java --enable-native-access=ALL-UNNAMED -cp 'target/chat-1.0.9.jar:target/dependency/*' chat.launch.DesktopMain
 ```

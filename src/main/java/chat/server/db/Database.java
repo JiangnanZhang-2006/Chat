@@ -3,6 +3,7 @@ package chat.server.db;
 import chat.protocol.Avatar;
 import chat.protocol.AvatarColors;
 import chat.protocol.ChatRecord;
+import chat.protocol.HistoryPage;
 import chat.protocol.ChatTexts;
 import chat.protocol.PieceQuotes;
 import chat.protocol.Quote;
@@ -27,6 +28,11 @@ import java.util.Properties;
 import java.util.function.Predicate;
 
 public final class Database {
+    private static final String VISIBLE_HISTORY =
+            "SELECT id, from_username, to_username, time_ms, kind, body, filename, file_length, file_status, read_flag, "
+                    + "quote_id, quote_name, quote_text, quote_gone, piece_quotes FROM message "
+                    + "WHERE ((from_username = ? AND to_username = ?) OR (from_username = ? AND to_username = ?)) "
+                    + "AND NOT EXISTS (SELECT 1 FROM message_hide h WHERE h.message_id = message.id AND h.username = ?) ";
     private static final int PASSWORD_COLUMN_SIZE = 255;
 
     public enum RegisterStatus {
@@ -567,24 +573,17 @@ public final class Database {
     }
 
     public List<ChatRecord> history(String username, String peer) throws SQLException {
-        try (Connection connection = connect();
-             PreparedStatement statement = connection.prepareStatement(
-                     "SELECT id, from_username, to_username, time_ms, kind, body, filename, file_length, file_status, read_flag, quote_id, quote_name, quote_text, quote_gone, piece_quotes "
-                             + "FROM message WHERE ((from_username = ? AND to_username = ?) OR (from_username = ? AND to_username = ?)) "
-                             + "AND NOT EXISTS (SELECT 1 FROM message_hide h WHERE h.message_id = message.id AND h.username = ?) "
-                             + "ORDER BY time_ms ASC, id ASC")) {
-            statement.setString(1, username);
-            statement.setString(2, peer);
-            statement.setString(3, peer);
-            statement.setString(4, username);
-            statement.setString(5, username);
-            try (ResultSet rs = statement.executeQuery()) {
-                List<ChatRecord> records = new ArrayList<>();
-                while (rs.next()) {
-                    records.add(readRecord(rs));
-                }
-                return records;
-            }
+        try (Connection connection = connect()) {
+            return HistoryQuery.query(connection, VISIBLE_HISTORY + "ORDER BY time_ms ASC, id ASC",
+                    List.of(username, peer, peer, username, username), List.of(), Database::readRecord);
+        }
+    }
+
+    public chat.protocol.Msg historyPage(String username, String peer, HistoryPage.Request request) throws SQLException {
+        try (Connection connection = connect()) {
+            var page = HistoryQuery.page(connection, VISIBLE_HISTORY, List.of(username, peer, peer, username, username),
+                    request, Database::readRecord, ChatRecord::time);
+            return request.result(true, page.found(), page.older(), page.newer()).putMessages(page.rows());
         }
     }
 

@@ -6,14 +6,19 @@ import chat.server.db.Database;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
 public final class ServerMain {
+    public static final String MANAGED_READY = "Chat server ready for manager";
     private static final long IDLE_NANOS = Duration.ofMinutes(2).toNanos();
 
     private ServerMain() {
@@ -33,13 +39,70 @@ public final class ServerMain {
             Database.open(true).initSchema();
             return;
         }
-        if (args.length != 2 || !"--tls".equals(args[0])) {
+        boolean managed = args.length == 3 && "--managed".equals(args[2]);
+        if ((!managed && args.length != 2) || !"--tls".equals(args[0])) {
             throw new IllegalArgumentException("用法：chat.server.ServerMain --tls <PKCS12 密钥库路径> 或 --init-db");
         }
         Database database = Database.open(false);
-        database.requireCurrentSchema();
+        if (managed) {
+            waitForDatabase(database::requireCurrentSchema, Duration.ofSeconds(14), Duration.ofMillis(500));
+        } else {
+            database.requireCurrentSchema();
+        }
         try (ServerSocket server = tlsListener(Path.of(args[1]))) {
-            serve(server, database, null);
+            if (managed) {
+                Thread.startVirtualThread(() -> waitForManager(System.in, server));
+                System.out.println(MANAGED_READY);
+            }
+            try {
+                serve(server, database, null);
+            } catch (IOException ex) {
+                if (!managed || !server.isClosed()) {
+                    throw ex;
+                }
+            }
+        }
+    }
+
+    @FunctionalInterface
+    interface SchemaCheck {
+        void run() throws SQLException;
+    }
+
+    static void waitForDatabase(SchemaCheck check, Duration timeout, Duration interval)
+            throws SQLException, InterruptedException {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        while (true) {
+            try {
+                check.run();
+                return;
+            } catch (SQLException ex) {
+                // WSL's Windows-side forwarding may come up after mysql.service reports active.
+                String state = ex.getSQLState();
+                if (state == null || !state.startsWith("08") || System.nanoTime() - deadline >= 0) {
+                    throw ex;
+                }
+                Thread.sleep(interval);
+            }
+        }
+    }
+
+    static void waitForManager(InputStream commands, ServerSocket server) {
+        try {
+            var reader = new BufferedReader(new InputStreamReader(commands, StandardCharsets.US_ASCII));
+            for (String line; (line = reader.readLine()) != null; ) {
+                if ("stop".equals(line)) {
+                    break;
+                }
+            }
+        } catch (IOException ignored) {
+            // Losing the private control pipe has the same effect as closing the manager.
+        } finally {
+            try {
+                server.close();
+            } catch (IOException ignored) {
+                // The server socket may already be closed.
+            }
         }
     }
 

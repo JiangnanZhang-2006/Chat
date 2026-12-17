@@ -501,6 +501,14 @@
     -fx-fill: -chat-accent;
 }
 
+.root .history-notice,
+.root .history-action {
+    -fx-background-color: -chat-bubble-other;
+    -fx-background-radius: 12;
+    -fx-padding: 4 10;
+    -fx-font-size: 12px;
+}
+
 .root .file-ext {
     -fx-font-size: 15px;
 }

@@ -16,6 +16,7 @@ import chat.protocol.ChatRecord;
 import chat.protocol.ChatTexts;
 import chat.protocol.GroupLine;
 import chat.protocol.GroupView;
+import chat.protocol.HistoryPage;
 import chat.protocol.PersonView;
 import chat.protocol.Quote;
 import chat.protocol.SessionView;
@@ -403,6 +404,13 @@ public final class ClientUi implements ClientListener, ShellActions {
     }
 
     @Override
+    public void onHistoryPage(HistoryPage.Reply reply) {
+        if (mainView != null) {
+            mainView.showHistoryPage(reply);
+        }
+    }
+
+    @Override
     public void onChatAck(String id, long time) {
         if (mainView != null) {
             mainView.ack(id, time);
@@ -730,6 +738,11 @@ public final class ClientUi implements ClientListener, ShellActions {
         if (mainView == null) {
             return;
         }
+        if (supportsHistoryPages()) {
+            mainView.refreshHistoryPage();
+            session.refresh("");
+            return;
+        }
         session.refresh(mainView.selected());
         String groupId = mainView.openGroupId();
         if (!groupId.isEmpty()) {
@@ -861,6 +874,16 @@ public final class ClientUi implements ClientListener, ShellActions {
     @Override
     public void open(String username) {
         session.history(username);
+    }
+
+    @Override
+    public boolean supportsHistoryPages() {
+        return session.supportsHistoryPages();
+    }
+
+    @Override
+    public void historyPage(HistoryPage.Request request, boolean markRead) {
+        session.historyPage(request, markRead);
     }
 
     @Override

@@ -4,6 +4,7 @@ import chat.protocol.Avatar;
 import chat.protocol.AvatarColors;
 import chat.protocol.ChatRecord;
 import chat.protocol.ChatTexts;
+import chat.protocol.HistoryPage;
 import chat.protocol.Msg;
 import chat.protocol.PersonView;
 import chat.protocol.Quote;
@@ -71,6 +72,7 @@ final class Router {
             case "avatar_clear" -> avatarClear(session);
             case "refresh" -> refresh(session, msg);
             case "history" -> history(session, msg);
+            case "history_page" -> historyPage(session, msg);
             case "read" -> read(session, msg);
             case "lookup" -> lookup(session, msg);
             case "add_friend" -> addFriend(session, msg);
@@ -295,6 +297,22 @@ final class Router {
             return;
         }
         sendHistory(session, peer);
+    }
+
+    private void historyPage(Session session, Msg msg) throws SQLException, IOException {
+        HistoryPage.Request request = HistoryPage.Request.read(msg);
+        if (request == null) {
+            return;
+        }
+        Msg result;
+        if (request.group()) {
+            result = groups.historyPage(session, request);
+        } else {
+            String peer = resolveUser(request.conversation());
+            result = peer.isEmpty() ? request.result(false, false, false, false)
+                    : database.historyPage(session.username(), peer, request);
+        }
+        Wire.send(session.out(), result);
     }
 
     private void read(Session session, Msg msg) throws SQLException {
@@ -623,6 +641,7 @@ final class Router {
         Avatar avatar = database.avatarOf(username);
         return Msg.of(type)
                 .put("ok", true)
+                .put("historyPages", true)
                 .put("message", "")
                 .put("color", database.colorOf(username))
                 .put("avatarMime", avatar.mime())
