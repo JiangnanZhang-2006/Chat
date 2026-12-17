@@ -1,6 +1,6 @@
 # Chat
 
-[正式安装包](https://github.com/JiangnanZhang-2006/Chat/releases/latest)覆盖 Windows x64 和 Apple 芯片 Mac。安装包带 Java 运行时、JavaFX、本地服务端和 H2。
+[正式安装包](https://github.com/JiangnanZhang-2006/Chat/releases/latest)覆盖 Windows x64 和 Apple 芯片 Mac。1.0.9 另提供 [Windows 32 位安装包](https://github.com/JiangnanZhang-2006/Chat/releases/tag/v1.0.9)。安装包带 Java 运行时、JavaFX、本地服务端和 H2。
 
 - 云端模式默认连接 `frp-shy.com:57439`，通过 TLS 验证服务端身份。云端账号和记录保存在服务端的 MySQL。
 - 云端连接失败时首页显示原因，自动切换到本地模式。也可以在首页手动切换。本地服务使用本机回环地址，两份客户端可以同时用不同的本地账号聊天。本地数据独立保存在用户的应用数据目录，应用退出后记录仍在。macOS 的数据目录为 `~/Library/Application Support/Chat`，Windows 为 `%APPDATA%/Chat`。
@@ -16,6 +16,8 @@ macOS 上，从「应用程序」启动 Chat 会弹出已安装版本及更早�
 
 登录后，也可以在左下角账号菜单选择「检查更新」。
 
+Windows x86 版请到 GitHub Releases 手动下载新版安装包。
+
 更新默认先访问 GitHub Releases，再尝试 `gh-proxy.com`、`gh.monlor.com`、`gh.996986.xyz`、`ghfast.top`。可用环境变量 `CHAT_UPDATE_MIRRORS` 按逗号分隔配置备用 HTTPS 站点，设为空字符串时只走直连。所有源都使用同一签名清单，安装前会验证 Ed25519 签名及安装包大小和 SHA-256。
 
 ## 构建试装包
@@ -28,6 +30,8 @@ java packaging/BuildInstaller.java
 ```
 
 产物在 `target/installers`。可通过环境变量 `CHAT_ONLINE_ENDPOINT` 覆盖默认的 `域名:端口`，通过 `CHAT_ONLINE_TRUST_PEM` 提供对应的公开信任证书文件。证书名称必须匹配实际域名。构建接受公开证书，服务端的密钥库和密码由部署者单独保管。项目内的公开证书用于当前默认服务端。
+
+构建 Windows 32 位版时，先用 Windows x64 JDK 21 运行上述 Maven 命令，再用 [Windows x86 Liberica JDK 21 Full](https://bell-sw.com/pages/downloads/) 的 `bin/java.exe` 运行 `packaging/BuildInstaller.java`。32 位 JavaFX 来自该 JDK，产物为 `target/installers/Chat-<版本>-windows-x86.msi`。
 
 macOS 使用 `--app-image` 生成的开发预览显示为 Chat Preview，使用单独的应用标识并关闭 OTA。
 

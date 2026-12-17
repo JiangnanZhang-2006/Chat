@@ -1,6 +1,9 @@
 import java.io.IOException;
+import java.lang.module.ModuleFinder;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.KeyFactory;
 import java.security.cert.CertificateFactory;
 import java.security.spec.X509EncodedKeySpec;
@@ -44,12 +47,16 @@ public class BuildInstaller {
         }
         String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
         String arch = System.getProperty("os.arch");
-        boolean windows = os.startsWith("windows") && ("amd64".equals(arch) || "x86_64".equals(arch));
+        boolean windowsX86 = os.startsWith("windows") && "x86".equals(arch);
+        boolean windows = windowsX86 || os.startsWith("windows") && ("amd64".equals(arch) || "x86_64".equals(arch));
         if (!windows && !(os.startsWith("mac") && "aarch64".equals(arch))) {
-            throw new IllegalArgumentException("请使用 Windows x64 或 Apple 芯片 Mac 的本机 JDK");
+            throw new IllegalArgumentException("请使用 Windows x64、Windows x86 或 Apple 芯片 Mac 的本机 JDK");
+        }
+        if (windowsX86 && ModuleFinder.ofSystem().find("javafx.controls").isEmpty()) {
+            throw new IllegalArgumentException("Windows x86 打包需要自带 JavaFX 的 Liberica JDK 21 Full");
         }
         boolean macPreview = appImage && !windows;
-        String packageName = macPreview ? PRODUCT + " Preview" : PRODUCT;
+        String packageName = windowsX86 ? PRODUCT + " x86" : macPreview ? PRODUCT + " Preview" : PRODUCT;
         String endpoint = System.getenv().getOrDefault("CHAT_ONLINE_ENDPOINT", "").strip();
         if (!endpoint.isEmpty()) {
             if (!endpoint.matches("[a-zA-Z0-9.-]+:[0-9]{1,5}")) {
@@ -65,6 +72,7 @@ public class BuildInstaller {
         Path icon = Path.of("packaging", "icons", windows ? "Chat.ico" : "Chat.icns").toAbsolutePath();
         Path dependencies = target.resolve("dependency");
         Path staging = Files.createTempDirectory(target, "installer-input-");
+        Path wixResources = staging.resolveSibling(staging.getFileName() + "-wix");
         Path application = staging.resolve(jarName);
         Path output = target.resolve(appImage ? "app-images" : "installers");
         Files.createDirectories(output);
@@ -80,13 +88,18 @@ public class BuildInstaller {
             try (var files = Files.list(dependencies)) {
                 List<Path> jars = files.filter(path -> path.toString().endsWith(".jar")).toList();
                 String nativeSuffix = windows ? "-win.jar" : "-mac-aarch64.jar";
-                for (String module : List.of("base", "graphics", "controls")) {
-                    if (jars.stream().noneMatch(path -> path.getFileName().toString().startsWith("javafx-" + module + "-")
-                            && path.getFileName().toString().endsWith(nativeSuffix))) {
-                        throw new IOException("缺少本机 JavaFX 模块：" + module + nativeSuffix);
+                if (!windowsX86) {
+                    for (String module : List.of("base", "graphics", "controls")) {
+                        if (jars.stream().noneMatch(path -> path.getFileName().toString().startsWith("javafx-" + module + "-")
+                                && path.getFileName().toString().endsWith(nativeSuffix))) {
+                            throw new IOException("缺少本机 JavaFX 模块：" + module + nativeSuffix);
+                        }
                     }
                 }
                 for (Path jar : jars) {
+                    if (windowsX86 && jar.getFileName().toString().startsWith("javafx-")) {
+                        continue;
+                    }
                     Files.copy(jar, staging.resolve(jar.getFileName()));
                 }
             }
@@ -100,26 +113,46 @@ public class BuildInstaller {
                     "--icon", icon.toString(),
                     "--input", staging.toString(), "--dest", output.toString(),
                     "--main-jar", jarName, "--main-class", "chat.launch.DesktopMain",
-                    "--add-modules", "java.se,jdk.crypto.ec,jdk.unsupported,jdk.zipfs",
+                    "--add-modules", "java.se,jdk.crypto.ec,jdk.unsupported,jdk.zipfs"
+                            + (windowsX86 ? ",javafx.controls" : ""),
                     "--jlink-options", "--strip-debug --no-header-files --no-man-pages",
                     "--java-options", "--enable-native-access=ALL-UNNAMED"));
             if (!endpoint.isEmpty()) {
                 command.addAll(List.of("--java-options", "-Dchat.online.endpoint=" + endpoint));
             }
-            if (!macPreview && !updateKey.isEmpty()) {
+            if (windowsX86) {
+                command.addAll(List.of("--java-options", "--add-modules=javafx.controls"));
+            }
+            if (!windowsX86 && !macPreview && !updateKey.isEmpty()) {
                 command.addAll(List.of("--java-options", "-Dchat.update.version=" + version,
                         "--java-options", "-Dchat.update.key=" + updateKey));
             }
             if (windows && !appImage) {
                 command.addAll(List.of("--win-per-user-install", "--win-menu", "--win-shortcut",
-                        "--win-upgrade-uuid", "00cedb18-d723-48d9-a1c0-ef70a902bc73"));
+                        "--win-upgrade-uuid", windowsX86 ? "aa997710-d19e-4ad3-a426-d5b53afca35a"
+                                : "00cedb18-d723-48d9-a1c0-ef70a902bc73"));
+                if (windowsX86) {
+                    // Liberica's default WiX template can declare an x64 MSI even on an x86 JDK.
+                    Path template = Path.of(URI.create("jrt:/jdk.jpackage/jdk/jpackage/internal/resources/main.wxs"));
+                    String wix = Files.readString(template).replace("Platform=\"x64\"", "Platform=\"x86\"");
+                    Files.createDirectory(wixResources);
+                    Files.writeString(wixResources.resolve("main.wxs"), wix);
+                    command.addAll(List.of("--resource-dir", wixResources.toString()));
+                }
             }
             if (!windows) {
                 command.addAll(List.of("--mac-package-identifier",
                         macPreview ? "io.github.jiangnanzhang.chat.preview" : "io.github.jiangnanzhang.chat"));
             }
             run(command);
+            if (windowsX86 && !appImage) {
+                Files.move(output.resolve(packageName + "-" + version + ".msi"),
+                        output.resolve(PRODUCT + "-" + version + "-windows-x86.msi"),
+                        StandardCopyOption.REPLACE_EXISTING);
+            }
         } finally {
+            Files.deleteIfExists(wixResources.resolve("main.wxs"));
+            Files.deleteIfExists(wixResources);
             try (var files = Files.list(staging)) {
                 for (Path file : files.toList()) {
                     Files.deleteIfExists(file);
