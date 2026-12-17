@@ -31,17 +31,17 @@ finish() {
     if [[ -n "$CHAT_OTA_SERVER" ]]; then
         /bin/rm -f "$CHAT_OTA_SERVER/server.stop"
     fi
+    if $parent_exited && [[ "$status" -ne 0 ]]; then
+        /usr/bin/printf 'failed %s\n' "$CHAT_OTA_VERSION" > "$CHAT_OTA_STATE/result.txt"
+    fi
     /bin/rm -f "$CHAT_OTA_STATE/installing"
     if $parent_exited; then
-        if [[ "$status" -ne 0 ]]; then
-            /usr/bin/printf 'failed\n' > "$CHAT_OTA_STATE/result.txt"
-        fi
         if /usr/bin/open "$CHAT_OTA_DESTINATION"; then
             if [[ "$status" -eq 0 && -n "$old" ]]; then
                 /bin/rm -rf "$old"
             fi
         else
-            /usr/bin/printf 'failed\n' > "$CHAT_OTA_STATE/result.txt"
+            /usr/bin/printf 'failed %s\n' "$CHAT_OTA_VERSION" > "$CHAT_OTA_STATE/result.txt"
             if [[ -n "$old" && -d "$old" && -d "$CHAT_OTA_DESTINATION" ]] &&
                     /bin/mv "$CHAT_OTA_DESTINATION" "$incoming" &&
                     /bin/mv "$old" "$CHAT_OTA_DESTINATION"; then

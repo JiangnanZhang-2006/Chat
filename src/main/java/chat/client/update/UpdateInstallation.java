@@ -59,15 +59,17 @@ final class UpdateInstallation implements AutoCloseable {
         return Files.createTempDirectory(state, "download-");
     }
 
-    String previousResult() throws IOException {
+    boolean previousUpdateFailed(String installedVersion) throws IOException {
         try (var gate = open(state.resolve("clients.lock")); var ignored = gate.lock()) {
             Path result = state.resolve("result.txt");
             if (!Files.exists(result)) {
-                return "";
+                return false;
             }
             String text = Files.readString(result).strip();
             Files.delete(result);
-            return text;
+            String failurePrefix = "failed ";
+            return text.startsWith(failurePrefix)
+                    && UpdateRelease.isNewerVersion(text.substring(failurePrefix.length()), installedVersion);
         }
     }
 

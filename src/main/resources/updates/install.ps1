@@ -45,7 +45,7 @@ try {
 } catch {
     Write-Output $_
     if ($parentExited) {
-        Set-Content -LiteralPath (Join-Path $env:CHAT_OTA_STATE 'result.txt') -Value 'failed' -Encoding ASCII
+        Set-Content -LiteralPath (Join-Path $env:CHAT_OTA_STATE 'result.txt') -Value "failed $env:CHAT_OTA_VERSION" -Encoding ASCII
     }
 } finally {
     if ($env:CHAT_OTA_SERVER) {

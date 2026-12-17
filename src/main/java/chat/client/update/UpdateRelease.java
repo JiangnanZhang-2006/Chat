@@ -66,10 +66,14 @@ record UpdateRelease(String version, long size, String sha256) {
     }
 
     boolean newerThan(String installed) {
-        if (!installed.matches(VERSION)) {
+        return isNewerVersion(version, installed);
+    }
+
+    static boolean isNewerVersion(String target, String installed) {
+        if (!target.matches(VERSION) || !installed.matches(VERSION)) {
             return false;
         }
-        String[] candidate = version.split("\\.");
+        String[] candidate = target.split("\\.");
         String[] current = installed.split("\\.");
         for (int i = 0; i < candidate.length; i++) {
             int comparison = Integer.compare(Integer.parseInt(candidate[i]), Integer.parseInt(current[i]));

@@ -87,20 +87,19 @@ public final class DesktopUpdates {
         state = State.CHECKING;
         Thread.startVirtualThread(() -> {
             try {
-                String result = startup ? installation.previousResult() : "";
-                if (!result.isEmpty()) {
+                String version = System.getProperty("chat.update.version", "");
+                if (startup && installation.previousUpdateFailed(version)) {
                     Platform.runLater(() -> {
                         state = State.IDLE;
                         if (manualCheck != null && manualCheck.isShowing()) {
                             check(false);
-                        } else if ("failed".equals(result)) {
+                        } else {
                             notice("更新未完成，请从 GitHub Releases 下载安装包重试。");
                         }
                     });
                     return;
                 }
                 UpdateFeed feed = UpdateFeed.configured(UpdateRelease.publicKey(publicKey), windows);
-                String version = System.getProperty("chat.update.version", "");
                 UpdateRelease release = feed.check(version);
                 Platform.runLater(() -> finishCheck(feed, release, "当前已是最新版本（" + version + "）。"));
             } catch (IOException | GeneralSecurityException | IllegalArgumentException ex) {
