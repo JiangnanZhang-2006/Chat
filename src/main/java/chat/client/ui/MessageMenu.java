@@ -155,6 +155,9 @@ public final class MessageMenu {
         double limitY = Math.max(8, shell.getHeight() - height - 8);
         panel.setLayoutX(Math.min(Math.max(8, local.getX()), limitX));
         panel.setLayoutY(Math.min(Math.max(8, local.getY()), limitY));
+        double fromX = local.getX() > panel.getLayoutX() + WIDTH / 2 ? 3 : -3;
+        double fromY = local.getY() > panel.getLayoutY() + height / 2 ? 4 : -4;
+        Motion.pop(panel, fromX, fromY);
     }
 
     public void hide() {

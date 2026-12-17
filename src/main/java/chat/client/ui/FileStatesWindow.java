@@ -9,6 +9,7 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
@@ -33,7 +34,7 @@ public final class FileStatesWindow {
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         scroll.getStyleClass().add("thread-scroll");
         OverlayScroll.install(scroll);
-        stage.setScene(Styles.scene(scroll, 320, 280));
+        stage.setScene(Styles.scene(new StackPane(scroll), 320, 280));
         stage.setMinWidth(260);
         stage.setMinHeight(160);
         stage.addEventFilter(KeyEvent.KEY_PRESSED, event -> {

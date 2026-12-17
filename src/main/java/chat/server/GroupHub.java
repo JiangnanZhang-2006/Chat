@@ -461,16 +461,11 @@ final class GroupHub {
             return;
         }
         groups.touchRead(groupId, session.username(), System.currentTimeMillis());
-        List<String> fresh = groups.markTexts(groupId, session.username());
-        for (String id : fresh) {
-            GroupDatabase.StoredLine stored = groups.line(id);
-            if (stored == null) {
-                continue;
-            }
-            online.send(stored.from(), Msg.of("group_receipt")
+        for (var receipt : groups.markTexts(groupId, session.username())) {
+            online.send(receipt.from(), Msg.of("group_receipt")
                     .put("groupId", groupId)
-                    .put("id", id)
-                    .put("unread", groups.unreadCount(id)));
+                    .put("id", receipt.id())
+                    .put("unread", receipt.unread()));
         }
         sendView(session.username(), groupId);
     }
@@ -479,10 +474,7 @@ final class GroupHub {
         if (current(session.username(), groupId) == null) {
             return;
         }
-        List<GroupLine> lines = new ArrayList<>();
-        for (GroupDatabase.StoredLine stored : groups.history(groupId, session.username())) {
-            lines.add(groups.toLine(stored, session.username()));
-        }
+        List<GroupLine> lines = groups.history(groupId, session.username());
         Wire.send(session.out(), Msg.of("group_history_result").put("groupId", groupId).putLines(lines));
     }
 

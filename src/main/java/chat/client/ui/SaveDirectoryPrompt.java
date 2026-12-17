@@ -1,7 +1,6 @@
 package chat.client.ui;
 
 import javafx.geometry.Insets;
-import javafx.scene.Scene;
 import javafx.scene.control.Label;
 import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
@@ -35,7 +34,7 @@ public final class SaveDirectoryPrompt {
         Label label = new Label(filename + "（" + length + " 字节）");
         VBox box = new VBox(label);
         box.setPadding(new Insets(16));
-        stage.setScene(new Scene(box, 360, 120));
+        stage.setScene(Styles.scene(box, 360, 120));
         stage.setOnCloseRequest(event -> {
             if (!keepChoice) {
                 valid.set(false);

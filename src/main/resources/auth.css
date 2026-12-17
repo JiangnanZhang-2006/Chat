@@ -33,11 +33,19 @@
 }
 
 .auth-screen .auth-center {
-    -fx-padding: 28 24;
+    -fx-padding: 8 24 28;
 }
 
 .auth-screen .auth-content {
     -fx-fill-width: true;
+}
+
+.auth-screen .reduce-motion {
+    -fx-font-size: 12px;
+}
+
+.auth-screen .reduce-motion .text {
+    -fx-fill: -auth-caption;
 }
 
 .auth-screen .auth-theme-toggle {

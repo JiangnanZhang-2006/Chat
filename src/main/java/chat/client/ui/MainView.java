@@ -1,5 +1,7 @@
 package chat.client.ui;
 
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
 import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
 import javafx.geometry.Point2D;
@@ -35,6 +37,7 @@ import javafx.stage.Window;
 import javafx.scene.shape.Rectangle;
 import javafx.scene.shape.SVGPath;
 import javafx.stage.FileChooser;
+import javafx.util.Duration;
 import chat.client.FileNames;
 import chat.client.TimeText;
 import chat.client.update.DesktopUpdates;
@@ -77,11 +80,13 @@ public final class MainView {
     private final Map<String, Room> rooms = new LinkedHashMap<>();
     private final List<Item> items = new ArrayList<>();
     private final List<GroupLine> groupItems = new ArrayList<>();
+    private final Map<String, VBox> arrivingMessages = new HashMap<>();
     private final Map<String, CachedThread> historyCache = new LinkedHashMap<>(16, 0.75f, true);
     private final Label historyStatus = new Label();
     private final Button historyAction = new Button("回到最新");
-    private final javafx.animation.PauseTransition historyTimeout =
-            new javafx.animation.PauseTransition(javafx.util.Duration.seconds(12));
+    private final Timeline historyTimer = new Timeline(
+            new KeyFrame(Duration.millis(200), event -> showHistoryProgress()),
+            new KeyFrame(Duration.seconds(12), event -> historyTimedOut()));
     private long historyTicket;
     private long historyLayout;
     private boolean historyOlder;
@@ -89,6 +94,7 @@ public final class MainView {
     private boolean historyLoaded;
     private boolean historyLayoutPending;
     private boolean historyAutoFill;
+    private String historyJump = "";
     private ViewAnchor scheduledAnchor = ViewAnchor.BOTTOM;
     private PendingPage pendingPage;
     private PendingPage failedPage;
@@ -608,7 +614,11 @@ public final class MainView {
         if (group == null || group.id().isEmpty()) {
             return false;
         }
-        boolean fresh = !rooms.containsKey(group.id());
+        Room previous = rooms.get(group.id());
+        // Marking the group read also echoes its current summary.
+        if (previous != null && previous.toView().equals(group)) {
+            return false;
+        }
         rooms.put(group.id(), new Room(group));
         if (group.id().equals(selectedGroup) && membersOpen) {
             refreshMembers();
@@ -617,10 +627,11 @@ public final class MainView {
         renderLists();
         renderHeader();
         renderComposer();
-        if (group.id().equals(selectedGroup)) {
+        if (group.id().equals(selectedGroup) && (previous == null || previous.disbanded != group.disbanded()
+                || !previous.members.equals(group.members()))) {
             renderMessages(false);
         }
-        return fresh;
+        return previous == null;
     }
 
     public void dropGroup(String groupId) {
@@ -646,8 +657,7 @@ public final class MainView {
         }
         boolean switching = !groupId.equals(selectedGroup) || !selected.isEmpty();
         if (switching) {
-            rememberHistory();
-            leavePick();
+            switchConversation();
         }
         contacts = false;
         selected = "";
@@ -758,9 +768,7 @@ public final class MainView {
         }
         ViewAnchor anchor = readingAnchor();
         for (GroupLine line : lines) {
-            if (!historyNewer || groupItems.stream().anyMatch(item -> item.id().equals(line.id()))) {
-                upsertGroupLine(line);
-            }
+            upsertGroupLine(line, anchor);
             if ("recall".equals(line.kind())) {
                 fadeOpenQuotes(line.id());
             }
@@ -817,8 +825,7 @@ public final class MainView {
         }
         boolean switching = !selectedGroup.isEmpty() || !username.equals(selected);
         if (switching) {
-            rememberHistory();
-            leavePick();
+            switchConversation();
         }
         contacts = false;
         selectedGroup = "";
@@ -840,6 +847,12 @@ public final class MainView {
             renderMessages(true);
             actions.open(username);
         }
+    }
+
+    private void switchConversation() {
+        rememberHistory();
+        leavePick();
+        Motion.finish(messageBox);
     }
 
     private void rememberHistory() {
@@ -881,6 +894,9 @@ public final class MainView {
             historyOlder |= start > 0;
             historyNewer |= end < cached.messages().size();
         }
+        if (!items.isEmpty() || !groupItems.isEmpty()) {
+            Motion.conversation(messageBox);
+        }
         return cached.anchor();
     }
 
@@ -896,7 +912,8 @@ public final class MainView {
     }
 
     private void cancelHistoryPage() {
-        historyTimeout.stop();
+        arrivingMessages.clear();
+        historyTimer.stop();
         historyLoaded = false;
         pendingPage = null;
         failedPage = null;
@@ -904,6 +921,7 @@ public final class MainView {
         historyLayout++;
         historyLayoutPending = false;
         historyAutoFill = false;
+        historyJump = "";
     }
 
     public void refreshHistoryPage() {
@@ -936,16 +954,24 @@ public final class MainView {
         }
         pendingPage = new PendingPage(request, locate, fill, privateBefore, groupBefore);
         failedPage = null;
-        historyStatus.setText(mode == HistoryPage.Mode.BEFORE ? "正在加载更早的消息…" : "正在同步消息…");
+        historyStatus.setText("");
         updateHistoryControls();
-        historyTimeout.setOnFinished(event -> {
-            failedPage = pendingPage;
-            pendingPage = null;
-            historyStatus.setText("加载超时");
-            updateHistoryControls();
-        });
-        historyTimeout.playFromStart();
+        historyTimer.playFromStart();
         actions.historyPage(request);
+    }
+
+    private void showHistoryProgress() {
+        if (pendingPage != null) {
+            historyStatus.setText(pendingPage.request().mode() == HistoryPage.Mode.BEFORE
+                    ? "正在加载更早的消息…" : "正在同步消息…");
+        }
+    }
+
+    private void historyTimedOut() {
+        failedPage = pendingPage;
+        pendingPage = null;
+        historyStatus.setText("加载超时");
+        updateHistoryControls();
     }
 
     private void loadEarlier() {
@@ -969,7 +995,7 @@ public final class MainView {
                 || reply.group() != pending.request().group() || !reply.conversation().equals(expected)) {
             return;
         }
-        historyTimeout.stop();
+        historyTimer.stop();
         pendingPage = null;
         historyStatus.setText("");
         if (!reply.allowed()) {
@@ -994,11 +1020,13 @@ public final class MainView {
         }
         ViewAnchor view = readingAnchor();
         boolean prepend = mode == HistoryPage.Mode.BEFORE;
+        boolean opening = !historyLoaded && !prepend && messageBox.getChildren().isEmpty();
         boolean refill = prepend && (reply.group() ? groupItems.isEmpty() : items.isEmpty());
         historyOlder = reply.older();
         if (!prepend) {
             historyNewer = reply.newer();
         }
+        boolean sameGroupRows = reply.group() && groupItems.equals(reply.lines());
         if (reply.group()) {
             mergeGroupPage(reply.lines(), pending.groupBefore(), prepend);
         } else {
@@ -1012,7 +1040,10 @@ public final class MainView {
         if (mode == HistoryPage.Mode.LATEST) {
             view = ViewAnchor.BOTTOM;
         }
-        renderHistory(view, pending.locate() ? pending.request().anchor() : "", pending.fill(), prepend);
+        renderHistory(view, pending.locate() ? pending.request().anchor() : "", pending.fill(), prepend || sameGroupRows);
+        if (opening && !messageBox.getChildren().isEmpty()) {
+            Motion.conversation(messageBox);
+        }
         renderComposer();
         if (!prepend) {
             historyLoaded = true;
@@ -1295,6 +1326,9 @@ public final class MainView {
 
     private void showAccount() {
         messageMenu.hide();
+        if (!accountOpen) {
+            Motion.enter(accountView, 10, 0);
+        }
         accountOpen = true;
         membersOpen = false;
         accountView.setProfile(self, selfColor, selfAvatar);
@@ -1322,6 +1356,7 @@ public final class MainView {
         memberView.show(room.toView(), self);
         memberView.setVisible(true);
         memberView.setManaged(true);
+        Motion.enter(memberView, 16, 0);
         if (!membersButton.getStyleClass().contains("selected")) {
             membersButton.getStyleClass().add("selected");
         }
@@ -1380,6 +1415,7 @@ public final class MainView {
                     Item item = new Item(record, undelivered);
                     item.pending = pending;
                     items.add(item);
+                    animateArrival(record.id(), record.kind(), anchor);
                 }
             }
             renderMessages(!actions.supportsHistoryPages() || (!historyNewer && anchor.bottom()));
@@ -1560,6 +1596,9 @@ public final class MainView {
 
     private void renderLists() {
         listBox.getChildren().clear();
+        if (addFriends.isVisible() != contacts) {
+            Motion.enter(listBox, 0, contacts ? 6 : -6);
+        }
         addFriends.setVisible(contacts);
         addFriends.setManaged(contacts);
         startGroup.setVisible(!contacts);
@@ -1684,6 +1723,9 @@ public final class MainView {
             composeBox.setMouseTransparent(true);
             endedBar.setVisible(false);
             endedBar.setManaged(false);
+            if (!pickBar.isVisible()) {
+                Motion.enter(pickBar, 0, 6);
+            }
             pickBar.setVisible(true);
             pickBar.setManaged(true);
             if (input.isFocused() && input.getScene() != null) {
@@ -1692,6 +1734,9 @@ public final class MainView {
             composer.setAlignment(Pos.CENTER_LEFT);
             refreshPickCopy();
             return;
+        }
+        if (pickBar.isVisible()) {
+            Motion.fade(composeBox);
         }
         pickBar.setVisible(false);
         pickBar.setManaged(false);
@@ -1766,6 +1811,7 @@ public final class MainView {
         }
         pendingQuote = quote;
         renderComposer();
+        Motion.enter(quoteBar, 0, 5);
         javafx.application.Platform.runLater(input::requestFocus);
     }
 
@@ -1860,35 +1906,30 @@ public final class MainView {
         if (picking || id == null || id.isEmpty()) {
             return;
         }
-        if (actions.supportsHistoryPages()) {
-            requestPage(HistoryPage.Mode.AROUND, id, 0, true, true);
-        }
-        for (Node node : messageBox.getChildren()) {
-            if (!id.equals(node.getProperties().get("msg"))) {
-                continue;
+        if (messageRow(id) != null) {
+            if (pendingPage != null && (historyLoaded || pendingPage.locate())) {
+                pendingPage = null;
+                historyTimer.stop();
+                historyStatus.setText("");
+                updateHistoryControls();
             }
-            Node target = node;
-            javafx.application.Platform.runLater(() -> scrollInto(target));
-            return;
+            historyJump = id;
+            scheduleHistoryLayout(new ViewAnchor(id, 0, false), false);
+        } else if (actions.supportsHistoryPages()) {
+            historyJump = "";
+            requestPage(HistoryPage.Mode.AROUND, id, 0, true, true);
+        } else {
+            historyStatus.setText("原消息已不可见");
         }
     }
 
-    private void scrollInto(Node node) {
-        ScrollPane scroll = messageScroll();
-        if (scroll == null || node.getScene() == null) {
-            return;
+    private Node messageRow(String id) {
+        for (Node row : messageBox.getChildren()) {
+            if (id.equals(row.getProperties().get("msg"))) {
+                return row;
+            }
         }
-        Bounds content = messageBox.getBoundsInLocal();
-        Bounds nodeBounds = messageBox.sceneToLocal(node.localToScene(node.getBoundsInLocal()));
-        if (nodeBounds == null) {
-            return;
-        }
-        double view = scroll.getViewportBounds().getHeight();
-        double max = content.getHeight() - view;
-        if (max <= 0) {
-            return;
-        }
-        scroll.setVvalue(Math.max(0, Math.min(1, nodeBounds.getMinY() / max)));
+        return null;
     }
 
     private static String quotedCopy(TextArea area, Quote quote) {
@@ -1898,6 +1939,16 @@ public final class MainView {
         }
         String all = area.getText();
         return Quote.above(quote, all == null ? "" : all);
+    }
+
+    private void animateArrival(String id, String kind, ViewAnchor anchor) {
+        if (!anchor.bottom() || historyNewer || contacts || accountOpen || id == null || id.isEmpty()
+                || "system".equals(kind) || "recall".equals(kind)) {
+            return;
+        }
+        VBox block = new VBox(4);
+        arrivingMessages.put(id, block);
+        Motion.message(block, () -> arrivingMessages.remove(id, block));
     }
 
     private void renderMessages(boolean stick) {
@@ -1994,13 +2045,21 @@ public final class MainView {
     }
 
     private void renderHistory(ViewAnchor anchor, String locate, boolean fill, boolean keepLoadedRows) {
-        final ViewAnchor position = locate.isEmpty() ? anchor : new ViewAnchor(locate, 0, false);
+        if (!locate.isEmpty()) {
+            historyJump = locate;
+        }
+        scheduleHistoryLayout(anchor, fill);
+        paintMessageRows(keepLoadedRows);
+        updateHistoryControls();
+    }
+
+    private void scheduleHistoryLayout(ViewAnchor anchor, boolean fill) {
+        String jump = historyJump;
+        ViewAnchor position = jump.isEmpty() ? anchor : new ViewAnchor(jump, 0, false);
         scheduledAnchor = position;
         historyLayoutPending = true;
         historyAutoFill |= fill;
         long layout = ++historyLayout;
-        paintMessageRows(keepLoadedRows);
-        updateHistoryControls();
         javafx.application.Platform.runLater(() -> {
             ScrollPane scroll = messageScroll();
             if (scroll == null || layout != historyLayout) {
@@ -2008,19 +2067,24 @@ public final class MainView {
             }
             scroll.applyCss();
             scroll.layout();
-            if (position.bottom()) {
-                scroll.setVvalue(1);
-            } else {
-                double range = messageBox.getHeight() - scroll.getViewportBounds().getHeight();
-                if (range > 0) {
-                    for (Node node : messageBox.getChildren()) {
-                        if (position.id().equals(node.getProperties().get("msg"))) {
-                            double y = node.getBoundsInParent().getMinY() + position.offset();
-                            scroll.setVvalue(Math.max(0, Math.min(1, y / range)));
-                            break;
-                        }
+            Node target = messageRow(position.id());
+            double viewport = scroll.getViewportBounds().getHeight();
+            double range = messageBox.getHeight() - viewport;
+            if (!jump.isEmpty()) {
+                historyJump = "";
+                if (target != null) {
+                    Bounds bounds = target.getBoundsInParent();
+                    if (range > 0) {
+                        double y = Math.min(bounds.getMinY(), bounds.getCenterY() - viewport / 2);
+                        scroll.setVvalue(Math.clamp(y / range, 0, 1));
                     }
+                    Motion.highlight(target);
                 }
+            } else if (position.bottom()) {
+                scroll.setVvalue(1);
+            } else if (range > 0 && target != null) {
+                double y = target.getBoundsInParent().getMinY() + position.offset();
+                scroll.setVvalue(Math.clamp(y / range, 0, 1));
             }
             historyLayoutPending = false;
             boolean fillViewport = historyAutoFill;
@@ -2822,8 +2886,7 @@ public final class MainView {
         }
         boolean mine = self.equals(record.from());
         Node bubble = bubble(item, mine, mine);
-        String pickId = pickable(record.kind()) ? record.id() : null;
-        return pack(bubble, meta(item, mine), record.from(), pickId, true);
+        return pack(bubble, meta(item, mine), record.from(), record.id(), record.kind(), true);
     }
 
     private Node bubble(Item item, boolean mine, boolean selfRight) {
@@ -3071,7 +3134,6 @@ public final class MainView {
         bubble.getStyleClass().add(mine ? "bubble-mine" : "bubble-other");
         bubble.setMaxWidth(280);
         Node card = bubble;
-        String pickId = null;
         if ("text".equals(line.kind())) {
             Transcript transcript = Transcript.parse(line.body());
             if (transcript != null) {
@@ -3086,7 +3148,6 @@ public final class MainView {
                 bubble.getChildren().add(text);
                 armMenu(bubble, () -> quotedCopy(text, line.quote()), line.id());
             }
-            pickId = line.id();
         } else if (file) {
             String filename = line.filename().isEmpty() ? line.body() : line.filename();
             String sub = mine
@@ -3100,7 +3161,6 @@ public final class MainView {
                     actions.receiveFile(line.from(), filename, line.length(), line.id());
                 }
             }, mine && line.waiting() > 0, () -> actions.cancelFile(line.id()), line.id(), line.quote());
-            pickId = line.id();
             card = beside(bubble, close, selfRight);
         } else {
             Label text = new Label(ding && mine ? dingText(line) : line.body());
@@ -3121,7 +3181,7 @@ public final class MainView {
         if ("text".equals(line.kind()) || file) {
             pinQuote(bubble, line.quote());
         }
-        return pack(card, meta, line.from(), pickId, false);
+        return pack(card, meta, line.from(), line.id(), line.kind(), false);
     }
 
     private static String dingText(GroupLine line) {
@@ -3149,18 +3209,19 @@ public final class MainView {
         return historyOlder && !page.isEmpty() && GROUP_ORDER.compare(line, page.getFirst()) < 0;
     }
 
-    private void upsertGroupLine(GroupLine line) {
+    private void upsertGroupLine(GroupLine line, ViewAnchor anchor) {
         for (int index = 0; index < groupItems.size(); index++) {
             if (line.id().equals(groupItems.get(index).id())) {
                 groupItems.set(index, line);
                 return;
             }
         }
-        if (beforeGroupPage(line, groupItems)) {
+        if (historyNewer || beforeGroupPage(line, groupItems)) {
             return;
         }
         groupItems.add(line);
         groupItems.sort(GROUP_ORDER);
+        animateArrival(line.id(), line.kind(), anchor);
     }
 
     private HBox meta(Item item, boolean mine) {
@@ -3384,6 +3445,9 @@ public final class MainView {
                 button.getStyleClass().add("selected");
             }
             button.setOnAction(event -> {
+                if (!person.username.equals(contactName)) {
+                    Motion.fade(contactPane);
+                }
                 contactName = person.username;
                 renderLists();
                 renderContact();
@@ -3597,9 +3661,14 @@ public final class MainView {
                 was.length(), fileStatus, read, was.quote(), was.pieceQuotes());
     }
 
-    private HBox pack(Node bubble, Node meta, String from, String pickId, boolean dots) {
+    private HBox pack(Node bubble, Node meta, String from, String id, String kind, boolean dots) {
         boolean right = self.equals(from);
-        VBox block = new VBox(4, bubble, meta);
+        // A receipt may rebuild this row mid-animation. Keep the moving block, but refresh its contents.
+        VBox block = arrivingMessages.get(id);
+        if (block == null) {
+            block = new VBox(4);
+        }
+        block.getChildren().setAll(bubble, meta);
         block.setFillWidth(false);
         block.setAlignment(right ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT);
         HBox row = new HBox(8);
@@ -3617,7 +3686,7 @@ public final class MainView {
             row.getChildren().addAll(portrait, body);
             row.setAlignment(Pos.TOP_LEFT);
         }
-        return finishPick(row, pickId);
+        return finishPick(row, pickable(kind) ? id : null);
     }
 
     private Portrait messageFace(String username, boolean dots) {
@@ -3656,7 +3725,7 @@ public final class MainView {
                     return;
                 }
                 event.consume();
-                showProfile(name);
+                showProfile(portrait, name);
             });
         }
         return portrait;
@@ -3667,7 +3736,7 @@ public final class MainView {
         return person != null && person.friend;
     }
 
-    private void showProfile(String username) {
+    private void showProfile(Node origin, String username) {
         if (shell == null) {
             return;
         }
@@ -3679,7 +3748,7 @@ public final class MainView {
         String color = mine ? selfColor : person == null ? AvatarColors.forName(username) : person.color;
         Avatar avatar = mine ? selfAvatar : person == null || person.avatar == null ? Avatar.NONE : person.avatar;
         boolean online = mine || (person != null && person.online);
-        profileCard.show(username, color, avatar, online, mine,
+        profileCard.show(origin, username, color, avatar, online, mine,
                 () -> {
                     profileCard.hide();
                     closeRecords();
@@ -3690,10 +3759,16 @@ public final class MainView {
 
     private void renderSurface() {
         boolean contactPage = contacts && !accountOpen;
+        if (contactPage && !contactPane.isVisible()) {
+            Motion.enter(contactPane, 0, 8);
+        }
         contactPane.setVisible(contactPage);
         contactPane.setManaged(contactPage);
         if (chatRow != null) {
             boolean showChat = !contactPage && !accountOpen;
+            if (showChat && !chatRow.isVisible()) {
+                Motion.enter(chatRow, 0, -8);
+            }
             chatRow.setVisible(showChat);
             chatRow.setManaged(showChat);
         }

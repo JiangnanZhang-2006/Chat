@@ -2,7 +2,6 @@ package chat.client.ui;
 
 import java.lang.reflect.Field;
 
-import javafx.animation.FadeTransition;
 import javafx.animation.PauseTransition;
 import javafx.beans.InvalidationListener;
 import javafx.beans.value.ChangeListener;
@@ -16,7 +15,6 @@ import javafx.util.Duration;
 public final class OverlayScroll {
     private static final String KEY = "chat.overlay";
     private static final Duration IDLE = Duration.millis(800);
-    private static final Duration FADE = Duration.millis(180);
 
     private OverlayScroll() {
     }
@@ -85,10 +83,8 @@ public final class OverlayScroll {
 
     private static void watch(ScrollPane pane, ScrollBar vertical, ScrollBar horizontal) {
         PauseTransition idle = new PauseTransition(IDLE);
-        int[] generation = {0};
         boolean[] dragging = {false};
         Runnable reveal = () -> {
-            generation[0]++;
             show(vertical);
             show(horizontal);
             if (dragging[0]) {
@@ -98,9 +94,8 @@ public final class OverlayScroll {
             idle.playFromStart();
         };
         idle.setOnFinished(event -> {
-            int token = ++generation[0];
-            fade(vertical, generation, token);
-            fade(horizontal, generation, token);
+            fade(vertical);
+            fade(horizontal);
         });
         pane.addEventFilter(javafx.scene.input.ScrollEvent.SCROLL, event -> reveal.run());
         pane.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_MOVED, event -> reveal.run());
@@ -136,23 +131,14 @@ public final class OverlayScroll {
         if (!bar.isVisible()) {
             return;
         }
+        Motion.finish(bar);
         bar.setOpacity(1);
         bar.setMouseTransparent(false);
     }
 
-    private static void fade(ScrollBar bar, int[] generation, int token) {
-        if (!bar.isVisible()) {
-            return;
+    private static void fade(ScrollBar bar) {
+        if (bar.isVisible()) {
+            Motion.fadeOut(bar, () -> bar.setMouseTransparent(true));
         }
-        FadeTransition fade = new FadeTransition(FADE, bar);
-        fade.setFromValue(bar.getOpacity());
-        fade.setToValue(0);
-        fade.setOnFinished(event -> {
-            if (generation[0] != token) {
-                return;
-            }
-            bar.setMouseTransparent(true);
-        });
-        fade.play();
     }
 }

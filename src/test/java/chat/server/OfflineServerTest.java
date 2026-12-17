@@ -11,6 +11,7 @@ import chat.protocol.Msg;
 import chat.protocol.ChatRecord;
 import chat.protocol.GroupLine;
 import chat.protocol.HistoryPage;
+import chat.protocol.Quote;
 import chat.protocol.Wire;
 import chat.server.db.Database;
 import chat.server.db.GroupDatabase;
@@ -23,6 +24,7 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -106,6 +108,58 @@ class OfflineServerTest {
             assertEquals(1, outgoing.pending());
             assertFalse(page(bob, 2, "room", true, HistoryPage.Mode.AROUND, 0, "file-other").found());
             assertFalse(page(bob, 3, "restricted", true, HistoryPage.Mode.LATEST, 0, "").allowed());
+
+            bob.send(Msg.of("group_history").put("groupId", "restricted"));
+            bob.send(Msg.of("group_history").put("groupId", "room"));
+            Msg history = bob.until("group_history_result");
+            assertEquals("room", history.str("groupId"));
+            assertEquals(13, history.lines().size());
+            assertEquals(latest.lines(), history.lines().subList(3, 13));
+            alice.send(Msg.of("group_history").put("groupId", "room"));
+            assertEquals(outgoing, alice.until("group_history_result").lines().get(12));
+        }
+    }
+
+    @Test
+    void fullGroupHistoryAndReadReceiptsSpanMultipleBatches() throws Exception {
+        Database database = Database.offline(data);
+        database.initSchema();
+        database.register("Alice", "trial-only");
+        database.register("Bob", "trial-only");
+        GroupDatabase groups = new GroupDatabase(database);
+        groups.create("room", "Alice", "sample", 1);
+        groups.join("room", "Bob", 2);
+        groups.join("room", "Late", 266);
+        Quote quote = Quote.of("m0", "Alice", "first");
+        for (int i = 0; i <= 256; i++) {
+            groups.insertLine("m" + i, "room", "Alice", 10 + i, "text", "message", null,
+                    i == 256 ? quote : Quote.NONE, "");
+        }
+        groups.insertLine("hidden", "room", "Bob", 267, "text", "hidden", null);
+        groups.hideLine("Bob", "room", "hidden");
+        groups.insertLine("targeted", "room", "Alice", 268, "ding", "private", "Late");
+        try (TestServer service = new TestServer(database); Peer bob = service.connect(); Peer alice = service.connect()) {
+            bob.login("Bob");
+            alice.login("Alice");
+            bob.send(Msg.of("group_history").put("groupId", "room"));
+            var lines = bob.until("group_history_result").lines();
+            assertEquals(257, lines.size());
+            assertEquals(quote, lines.getLast().quote());
+            for (int i = 0; i < lines.size(); i++) {
+                assertEquals("m" + i, lines.get(i).id());
+                assertEquals(i == 256 ? 2 : 1, lines.get(i).unread());
+            }
+
+            bob.send(Msg.of("group_open").put("groupId", "room"));
+            var unread = new HashMap<String, Long>();
+            for (int i = 0; i < lines.size(); i++) {
+                Msg receipt = alice.until("group_receipt");
+                assertEquals("room", receipt.str("groupId"));
+                assertNull(unread.put(receipt.str("id"), receipt.lng("unread")));
+            }
+            assertEquals(0L, unread.get("m0"));
+            assertEquals(1L, unread.get("m256"));
+            assertTrue(groups.markTexts("room", "Bob").isEmpty());
         }
     }
 

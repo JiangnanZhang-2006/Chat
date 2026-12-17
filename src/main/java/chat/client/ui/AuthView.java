@@ -6,6 +6,7 @@ import javafx.geometry.Pos;
 import javafx.scene.Group;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
@@ -13,6 +14,7 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
@@ -26,9 +28,11 @@ final class AuthView {
     private final StackPane root;
     private final StackPane center;
     private final ScrollPane scroll;
+    private final VBox card;
     private final Label heading = new Label("登录");
     private final Label state = new Label();
     private final Region signal = new Region();
+    private final HBox status = new HBox(7, signal, state);
     private final Label connectionNotice = notice("auth-connection-notice");
     private final TextField username = new TextField();
     private final PasswordField password = new PasswordField();
@@ -61,7 +65,6 @@ final class AuthView {
         state.setId("auth-state");
         signal.getStyleClass().add("auth-signal");
 
-        HBox status = new HBox(7, signal, state);
         status.setAlignment(Pos.CENTER);
         status.setMaxWidth(Region.USE_PREF_SIZE);
         status.getStyleClass().add("auth-status");
@@ -84,7 +87,7 @@ final class AuthView {
         changeForm.setId("auth-change-form");
         changeForm.setOnAction(event -> showRegistration(!registering));
         VBox form = new VBox(14, field("用户名", username), field("密码", password), formNotice, submit);
-        VBox card = new VBox(14, heading, form, changeForm);
+        card = new VBox(14, heading, form, changeForm);
         card.setAlignment(Pos.CENTER);
         card.getStyleClass().add("auth-card");
 
@@ -134,10 +137,14 @@ final class AuthView {
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         scroll.setFocusTraversable(false);
 
-        Button themeToggle = themeToggle();
-        StackPane.setAlignment(themeToggle, Pos.TOP_RIGHT);
-        StackPane.setMargin(themeToggle, new Insets(13, 16, 0, 0));
-        root = new StackPane(scroll, themeToggle);
+        CheckBox reduceMotion = Motion.reduceToggle();
+        reduceMotion.setId("auth-reduce-motion");
+        HBox preferences = new HBox(14, reduceMotion, themeToggle());
+        preferences.setAlignment(Pos.CENTER_RIGHT);
+        preferences.setPadding(new Insets(13, 16, 0, 16));
+        preferences.setMinHeight(Region.USE_PREF_SIZE);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+        root = new StackPane(new VBox(preferences, scroll));
         root.getStyleClass().add("auth-screen");
         refreshActions();
     }
@@ -167,6 +174,7 @@ final class AuthView {
     }
 
     void showRegistration(boolean value) {
+        boolean changed = registering != value;
         registering = value;
         heading.setText(value ? "创建账号" : "登录");
         changeForm.setText(value ? "返回登录" : "创建账号");
@@ -174,6 +182,9 @@ final class AuthView {
         showFormNotice("", false);
         refreshActions();
         focusForm();
+        if (changed) {
+            Motion.enter(card, value ? 8 : -8, 0);
+        }
     }
 
     void clearPassword() {
@@ -186,6 +197,7 @@ final class AuthView {
     }
 
     void showConnection(boolean offline, boolean connecting, boolean ready, String message) {
+        boolean changed = this.offline != offline || this.connecting != connecting || this.ready != ready;
         this.offline = offline;
         this.connecting = connecting;
         this.ready = ready;
@@ -198,6 +210,9 @@ final class AuthView {
             state.setText(offline ? "本地服务不可用" : "云端服务不可用");
         }
         signal.getStyleClass().setAll("auth-signal", appearance);
+        if (changed) {
+            Motion.fade(status);
+        }
         setNotice(connectionNotice, message, !connecting && !ready);
         refreshActions();
     }
@@ -269,6 +284,7 @@ final class AuthView {
         }
         resizeForSettings(expanded, expanded ? center.prefHeight(width) - previousContentHeight : 0);
         if (expanded) {
+            Motion.enter(settingsPanel, 0, -6);
             if (!address.isDisabled()) {
                 address.requestFocus();
             }
@@ -333,12 +349,16 @@ final class AuthView {
     }
 
     private static void setNotice(Label label, String text, boolean error) {
+        boolean changed = !text.equals(label.getText());
         label.setText(text);
         label.getStyleClass().remove("auth-error");
         if (error) {
             label.getStyleClass().add("auth-error");
         }
         label.setVisible(!text.isBlank());
+        if (changed && label.isVisible()) {
+            Motion.fade(label);
+        }
     }
 
     private static VBox field(String name, TextField field) {

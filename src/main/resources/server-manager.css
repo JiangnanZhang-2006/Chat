@@ -6,6 +6,7 @@
 }
 
 .manager-heading { -fx-font-size: 25px; -fx-font-weight: bold; }
+.manager-version { -fx-font-size: 14px; -fx-text-fill: #d93232; }
 .manager-card {
     -fx-background-color: white;
     -fx-background-radius: 10px;

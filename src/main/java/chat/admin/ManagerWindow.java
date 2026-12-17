@@ -29,6 +29,7 @@ import javafx.stage.Stage;
 import javafx.util.Duration;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.file.Files;
@@ -86,6 +87,18 @@ public final class ManagerWindow extends Application {
 
         Label heading = new Label("Chat 服务器管理器");
         heading.getStyleClass().add("manager-heading");
+        var titleRow = new HBox(7, heading);
+        titleRow.setAlignment(Pos.BOTTOM_LEFT);
+        try (var resource = ManagerWindow.class.getResourceAsStream("/server-manager-version.txt")) {
+            if (resource != null) {
+                String version = new String(resource.readAllBytes(), StandardCharsets.UTF_8).strip();
+                if (!version.isEmpty() && !version.startsWith("${")) {
+                    Label versionLabel = new Label("v" + version);
+                    versionLabel.getStyleClass().add("manager-version");
+                    titleRow.getChildren().add(versionLabel);
+                }
+            }
+        }
         var statuses = new HBox(12);
         for (Service service : Service.values()) {
             var title = new Label(service.label);
@@ -114,7 +127,7 @@ public final class ManagerWindow extends Application {
         start.getStyleClass().add("manager-start");
         var controls = new HBox(8, start, stop, restart, settingsButton);
         controls.setAlignment(Pos.CENTER_LEFT);
-        var top = new VBox(13, heading, statuses, controls, notice);
+        var top = new VBox(13, titleRow, statuses, controls, notice);
         start.setOnAction(event -> startServices());
         stop.setOnAction(event -> {
             if (confirm("停止全部服务", stopMessage("停止后，云端聊天会断开。"))) {

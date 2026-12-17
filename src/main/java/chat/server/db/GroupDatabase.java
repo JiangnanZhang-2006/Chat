@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 public final class GroupDatabase {
+    private static final int BATCH_SIZE = 256;
     private static final String FILE_VISIBLE =
             " AND (kind <> 'file' OR from_username = ? OR EXISTS ("
                     + "SELECT 1 FROM group_file_state s WHERE s.message_id = group_message.id AND s.username = ?)) ";
@@ -387,10 +388,16 @@ public final class GroupDatabase {
         }
     }
 
-    public List<StoredLine> history(String groupId, String viewer) throws SQLException {
+    public List<GroupLine> history(String groupId, String viewer) throws SQLException {
         try (Connection connection = database.connect()) {
-            return HistoryQuery.query(connection, VISIBLE_HISTORY + "ORDER BY time_ms ASC, id ASC",
+            var rows = HistoryQuery.query(connection, VISIBLE_HISTORY + "ORDER BY time_ms ASC, id ASC",
                     historyParams(groupId, viewer), List.of(), GroupDatabase::readLine);
+            var lines = new ArrayList<GroupLine>(rows.size());
+            for (int start = 0; start < rows.size(); start += BATCH_SIZE) {
+                int end = Math.min(start + BATCH_SIZE, rows.size());
+                lines.addAll(enrichPage(connection, rows.subList(start, end), viewer));
+            }
+            return lines;
         }
     }
 
@@ -415,16 +422,8 @@ public final class GroupDatabase {
         List<String> files = rows.stream().filter(row -> "file".equals(row.kind)).map(StoredLine::id).toList();
         var unread = new HashMap<String, Integer>();
         var fileInfo = new HashMap<String, FileInfo>();
-        if (!texts.isEmpty()) {
-            String sql = "SELECT m.id, COUNT(*) AS unread FROM group_message m "
-                    + "JOIN group_member s ON s.group_id = m.group_id AND s.username <> m.from_username "
-                    + "AND (s.left_ms IS NULL OR s.left_ms = 0) AND s.hidden = 0 AND s.joined_ms <= m.time_ms "
-                    + "LEFT JOIN group_read r ON r.message_id = m.id AND r.username = s.username "
-                    + "WHERE r.message_id IS NULL AND m.id IN (" + parameters(texts.size()) + ") GROUP BY m.id";
-            for (var entry : HistoryQuery.query(connection, sql, texts, List.of(),
-                    row -> Map.entry(row.getString(1), row.getInt(2)))) {
-                unread.put(entry.getKey(), entry.getValue());
-            }
+        for (ReadReceipt receipt : receiptBatch(connection, texts)) {
+            unread.put(receipt.id(), receipt.unread());
         }
         if (!files.isEmpty()) {
             String sql = "SELECT f.message_id, f.filename, f.file_length, "
@@ -529,54 +528,60 @@ public final class GroupDatabase {
         }
     }
 
-    public List<String> markTexts(String groupId, String username) throws SQLException {
+    public List<ReadReceipt> markTexts(String groupId, String username) throws SQLException {
         Seat seat = seat(groupId, username);
-        List<String> fresh = new ArrayList<>();
         if (seat == null || seat.left != 0) {
-            return fresh;
-        }
-        List<String> ids = new ArrayList<>();
-        try (Connection connection = database.connect();
-             PreparedStatement statement = connection.prepareStatement(
-                     "SELECT id FROM group_message WHERE group_id = ? AND kind = 'text' AND from_username <> ? "
-                             + "AND time_ms >= ? AND target_username IS NULL AND NOT EXISTS "
-                             + "(SELECT 1 FROM group_read r WHERE r.message_id = group_message.id AND r.username = ?)")) {
-            statement.setString(1, groupId);
-            statement.setString(2, username);
-            statement.setLong(3, seat.joined);
-            statement.setString(4, username);
-            try (ResultSet rs = statement.executeQuery()) {
-                while (rs.next()) {
-                    ids.add(rs.getString("id"));
-                }
-            }
+            return List.of();
         }
         try (Connection connection = database.connect()) {
-            for (String id : ids) {
-                if (markOne(connection, id, username)) {
-                    fresh.add(id);
+            String sql = "SELECT id FROM group_message WHERE group_id = ? AND kind = 'text' AND from_username <> ? "
+                    + "AND time_ms >= ? AND target_username IS NULL AND NOT EXISTS "
+                    + "(SELECT 1 FROM group_read r WHERE r.message_id = group_message.id AND r.username = ?)";
+            var ids = HistoryQuery.query(connection, sql, List.of(groupId, username), List.of(seat.joined, username),
+                    row -> row.getString(1));
+            if (ids.isEmpty()) {
+                return List.of();
+            }
+            var fresh = new ArrayList<String>(ids.size());
+            try (PreparedStatement insert = connection.prepareStatement(
+                    "INSERT INTO group_read (message_id, username) VALUES (?, ?)")) {
+                for (String id : ids) {
+                    if (markOne(insert, id, username)) {
+                        fresh.add(id);
+                    }
                 }
             }
+            var receipts = new ArrayList<ReadReceipt>(fresh.size());
+            for (int start = 0; start < fresh.size(); start += BATCH_SIZE) {
+                int end = Math.min(start + BATCH_SIZE, fresh.size());
+                receipts.addAll(receiptBatch(connection, fresh.subList(start, end)));
+            }
+            return receipts;
         }
-        return fresh;
+    }
+
+    public record ReadReceipt(String id, String from, int unread) {}
+
+    private static List<ReadReceipt> receiptBatch(Connection connection, List<String> ids) throws SQLException {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        // Keep the sender even when the final reader brings the unread count to zero.
+        String sql = "SELECT m.id, m.from_username, COUNT(s.username) - COUNT(r.message_id) AS unread "
+                + "FROM group_message m LEFT JOIN group_member s ON s.group_id = m.group_id "
+                + "AND s.username <> m.from_username AND (s.left_ms IS NULL OR s.left_ms = 0) "
+                + "AND s.hidden = 0 AND s.joined_ms <= m.time_ms "
+                + "LEFT JOIN group_read r ON r.message_id = m.id AND r.username = s.username "
+                + "WHERE m.id IN (" + parameters(ids.size()) + ") GROUP BY m.id, m.from_username";
+        return HistoryQuery.query(connection, sql, ids, List.of(),
+                row -> new ReadReceipt(row.getString(1), row.getString(2), row.getInt(3)));
     }
 
     public int unreadCount(String messageId) throws SQLException {
-        StoredLine line = line(messageId);
-        if (line == null) {
-            return 0;
+        try (Connection connection = database.connect()) {
+            var receipts = receiptBatch(connection, List.of(messageId));
+            return receipts.isEmpty() ? 0 : receipts.getFirst().unread();
         }
-        String groupId = groupOfLine(messageId);
-        int count = 0;
-        for (Seat seat : seats(groupId)) {
-            if (!eligible(seat, line)) {
-                continue;
-            }
-            if (!hasRead(messageId, seat.username)) {
-                count++;
-            }
-        }
-        return count;
     }
 
     public List<String> readers(String messageId, boolean read) throws SQLException {
@@ -828,9 +833,8 @@ public final class GroupDatabase {
         }
     }
 
-    private static boolean markOne(Connection connection, String messageId, String username) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement(
-                "INSERT INTO group_read (message_id, username) VALUES (?, ?)")) {
+    private static boolean markOne(PreparedStatement statement, String messageId, String username) throws SQLException {
+        try {
             statement.setString(1, messageId);
             statement.setString(2, username);
             statement.executeUpdate();

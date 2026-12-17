@@ -8,6 +8,7 @@ import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.OverrunStyle;
 import javafx.scene.input.KeyCode;
@@ -58,6 +59,9 @@ public final class UserBar extends HBox {
         themes.setPrefHeight(36);
         themes.setMaxHeight(36);
         themes.setAlignment(Pos.CENTER_LEFT);
+        CheckBox reduceMotion = Motion.reduceToggle();
+        reduceMotion.getStyleClass().add("user-menu-item");
+        reduceMotion.setMaxWidth(Double.MAX_VALUE);
         panel.getStyleClass().add("user-menu");
         panel.setManaged(false);
         panel.setVisible(false);
@@ -65,6 +69,7 @@ public final class UserBar extends HBox {
         panel.getChildren().addAll(
                 item("账号", onAccount),
                 themes,
+                reduceMotion,
                 item("刷新", onRefresh),
                 item("检查更新", onCheckUpdates),
                 item("退出", onExit));
@@ -168,7 +173,7 @@ public final class UserBar extends HBox {
         double width = 180;
         double menuHeight = panel.prefHeight(width);
         if (!Double.isFinite(menuHeight) || menuHeight < 36) {
-            menuHeight = 192;
+            menuHeight = 36 * panel.getChildren().size() + 12;
         }
         panel.resize(width, menuHeight);
         panel.layout();
@@ -178,5 +183,6 @@ public final class UserBar extends HBox {
         }
         panel.setLayoutX(bounds.getMinX());
         panel.setLayoutY(Math.max(8, bounds.getMinY() - menuHeight - GAP));
+        Motion.pop(panel, 0, 6);
     }
 }

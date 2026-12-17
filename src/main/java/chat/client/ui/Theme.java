@@ -11,6 +11,7 @@ import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
+import javafx.scene.paint.Color;
 
 import java.util.Map;
 import java.util.prefs.BackingStoreException;
@@ -37,8 +38,16 @@ public final class Theme {
         if (scene == null) {
             return;
         }
+        paint(scene);
+        listen(scene.getProperties(), () -> {
+            Motion.crossfadeTheme(scene);
+            paint(scene);
+        });
+    }
+
+    private static void paint(Scene scene) {
+        scene.setFill(LIGHT.equals(current()) ? Color.WHITE : Color.BLACK);
         paint(scene.getRoot());
-        listen(scene.getProperties(), () -> paint(scene.getRoot()));
     }
 
     public static void use(String name) {

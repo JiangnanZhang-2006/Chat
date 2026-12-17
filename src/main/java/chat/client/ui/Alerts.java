@@ -19,6 +19,7 @@ public final class Alerts {
         alert.setTitle(success ? "提示" : "警告");
         alert.setHeaderText(null);
         alert.setContentText(message);
+        Styles.animate(alert);
         alert.showAndWait();
     }
 }

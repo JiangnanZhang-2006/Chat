@@ -509,6 +509,15 @@
     -fx-font-size: 12px;
 }
 
+.root .button.history-action {
+    -fx-border-width: 0;
+    -fx-background-insets: 0;
+}
+
+.root .button.history-action:focused {
+    -fx-background-color: -chat-button-hover;
+}
+
 .root .file-ext {
     -fx-font-size: 15px;
 }
@@ -1113,6 +1122,36 @@
 
 .root .check-box .text {
     -fx-fill: -chat-accent;
+}
+
+.check-box.reduce-motion {
+    -fx-cursor: hand;
+    -fx-label-padding: 0 0 0 7;
+}
+
+.check-box.reduce-motion > .box {
+    -fx-background-color: -chat-field;
+    -fx-background-insets: 0;
+    -fx-background-radius: 4;
+    -fx-border-radius: 4;
+    -fx-border-color: -chat-muted;
+    -fx-padding: 3;
+}
+
+.check-box.reduce-motion:selected > .box {
+    -fx-background-color: -chat-rail-selected;
+    -fx-border-color: -chat-rail-selected;
+}
+
+.check-box.reduce-motion:selected > .box > .mark {
+    -fx-background-color: -chat-bg;
+    -fx-background-insets: 0;
+    -fx-effect: null;
+}
+
+.check-box.reduce-motion:hover > .box,
+.check-box.reduce-motion:focused > .box {
+    -fx-border-color: -chat-accent;
 }
 
 .root .button.forward-row,

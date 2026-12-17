@@ -149,6 +149,91 @@ class MainViewTest {
     }
 
     @Test
+    void switchingGroupsKeepsTheHeaderAndComposerVisibleAndDoesNotFadeTwice() throws Exception {
+        onFxThread(() -> {
+            var second = new GroupView("second", "Second", "member", false, "", 0, 0, List.of());
+            view.putGroup(second);
+            view.openGroup("room");
+            view.showHistoryPage(latest(request));
+
+            view.openGroup("second");
+            assertEquals(1, root.lookup(".thread-header").getParent().getOpacity());
+            assertFalse(root.lookup(".history-notice").isVisible());
+            var line = new GroupLine("one", "Bob", 10, "text", "Hello", "", 0);
+            view.showHistoryPage(groupPage(line));
+            assertTrue(messageRows().getOpacity() >= 0.8);
+            for (var node = root.lookup(".compose-input"); node != null; node = node.getParent()) {
+                assertEquals(1, node.getOpacity());
+            }
+
+            view.openGroup("room");
+            view.openGroup("second");
+            var cached = messageRows().getChildrenUnmodifiable().getFirst();
+            assertTrue(messageRows().getOpacity() >= 0.8);
+            Motion.finish(messageRows());
+            view.showHistoryPage(groupPage(line));
+            view.putGroup(second);
+            assertEquals(1, messageRows().getOpacity());
+            assertSame(cached, messageRows().getChildrenUnmodifiable().getFirst());
+
+            view.refreshHistoryPage();
+            view.showHistoryPage(groupPage(new GroupLine("one", "Bob", 10, "recall", "", "", 0)));
+            assertNotSame(cached, messageRows().getChildrenUnmodifiable().getFirst());
+        });
+    }
+
+    private HistoryPage.Reply groupPage(GroupLine line) {
+        return new HistoryPage.Reply(request.ticket(), request.conversation(), true, true, true,
+                false, false, List.of(), List.of(line));
+    }
+
+    @Test
+    void privateReceiptsKeepOneEntranceAndRestoringTheThreadDoesNotReplayIt() throws Exception {
+        onFxThread(() -> {
+            view.openPerson("Bob");
+            view.showHistoryPage(latest(request));
+            view.appendLocal(new ChatRecord("sent", "Alice", "Bob", 10, "text", "Hi", "", 0, "", false));
+            var block = messageRows().lookup(".bubble-mine").getParent();
+            boolean reduced = Motion.reduceToggle().isSelected();
+            assertEquals(0, block.getOpacity());
+            assertEquals(reduced ? 0 : 6, block.getTranslateY());
+            assertEquals(0, messageRows().getChildrenUnmodifiable().getFirst().getTranslateY());
+            view.ack("sent", 11);
+            view.markRead(List.of("sent"));
+            assertSame(block, messageRows().lookup(".bubble-mine").getParent());
+
+            view.openGroup("room");
+            view.openPerson("Bob");
+            var restored = messageRows().lookup(".bubble-mine").getParent();
+            assertEquals(1, restored.getOpacity());
+            assertEquals(0, restored.getTranslateY());
+            view.showHistoryPage(latest(request));
+        });
+    }
+
+    @Test
+    void onlyLiveGroupMessagesAnimateAndOnlyOnTheChatPage() throws Exception {
+        onFxThread(() -> {
+            view.openGroup("room");
+            var old = new GroupLine("old", "Bob", 10, "text", "Old", "", 0);
+            view.showHistoryPage(new HistoryPage.Reply(request.ticket(), "room", true, true, true,
+                    false, false, List.of(), List.of(old)));
+            assertEquals(1, messageRows().lookup(".bubble-other").getParent().getOpacity());
+
+            var incoming = new GroupLine("new", "Bob", 20, "text", "Hello", "", 0);
+            view.appendGroupLines("room", List.of(incoming));
+            var block = messageRows().getChildrenUnmodifiable().getLast().lookup(".bubble-other").getParent();
+            assertEquals(0, block.getOpacity());
+            view.appendGroupLines("room", List.of(incoming));
+            assertSame(block, messageRows().getChildrenUnmodifiable().getLast().lookup(".bubble-other").getParent());
+            tab("联系人").fire();
+            view.appendGroupLines("room", List.of(new GroupLine("hidden", "Bob", 30, "text", "Hi", "", 0)));
+            var hidden = messageRows().getChildrenUnmodifiable().getLast().lookup(".bubble-other").getParent();
+            assertEquals(1, hidden.getOpacity());
+        });
+    }
+
+    @Test
     void switchingBetweenGroupAndPrivateChatKeepsDraftsSeparate() throws Exception {
         onFxThread(() -> {
             TextArea input = (TextArea) root.lookup(".compose-input");

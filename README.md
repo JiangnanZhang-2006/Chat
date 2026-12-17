@@ -8,6 +8,8 @@
 
 macOS 上，Chat 在后台时点击图标会切回原窗口，已在前台时再点一次会新建登录窗口。Windows 上再次打开桌面快捷方式会新建登录窗口。每个窗口都能使用不同的云端或本地账号，关闭窗口只结束该窗口的会话。所有本地模式窗口共用本机的服务端和数据库。
 
+登录页右上角和聊天窗口左下角的账号菜单都可以开启「减少动态效果」。开启后，页面、弹窗和新消息只做短暂淡入，按钮按下时不再缩放。设置保存在本机，同一系统用户的 Chat 窗口共用。
+
 ## 应用内更新
 
 从支持 OTA 的安装包启动后，Chat 会在后台检查正式版。发现新版时，可以选择「更新并重启」或「稍后」。下载期间可以继续聊天，安装前需要关闭其他 Chat 窗口。安装保留本地数据，完成后会打开一个新的登录窗口。macOS 上请先把 Chat 拖到「应用程序」或其他可写位置再运行。
@@ -40,7 +42,7 @@ OTA 试装工作流生成两个版本，使用一次性密钥和本地 HTTPS 源
 发布时，将版本写入 `pom.xml` 并创建对应的 Git 标签和 GitHub Release 草稿。在该标签上手动运行 Desktop installers 工作流，构建、测试并将两个安装包附加到草稿。核对 `Chat-release-digests` 中的大小和 SHA-256 与 GitHub 草稿附件一致，再在本地签署清单。
 
 ```sh
-java packaging/SignUpdate.java sign-digests 1.0.9 /path/to/release-digests.txt /path/to/chat-update.txt /path/to/keys/private.txt
+java packaging/SignUpdate.java sign-digests 1.0.10 /path/to/release-digests.txt /path/to/chat-update.txt /path/to/keys/private.txt
 ```
 
 将 `chat-update.txt` 上传到同一个草稿，再发布为最新正式版。Chat 1.0.6 起支持正式 OTA。现有 1.0.3 或用一次性密钥构建的 OTA 试装版需手动安装一次正式版。
@@ -52,7 +54,7 @@ java packaging/SignUpdate.java sign-digests 1.0.9 /path/to/release-digests.txt /
 首次部署时，用有建表和修改表权限的迁移账号初始化。已有部署升级时，先停止在线服务并备份数据库，再执行同一个迁移命令。迁移命令使用独立的数据库配置文件：
 
 ```sh
-java -Dchat.db.config=/path/to/db-migration.properties -cp 'target/chat-1.0.9.jar:target/dependency/*' \
+java -Dchat.db.config=/path/to/db-migration.properties -cp 'target/chat-1.0.10.jar:target/dependency/*' \
   chat.server.ServerMain --init-db
 ```
 
@@ -61,7 +63,7 @@ java -Dchat.db.config=/path/to/db-migration.properties -cp 'target/chat-1.0.9.ja
 设置 `CHAT_TLS_KEYSTORE_PASSWORD` 后，用低权限应用账号的配置启动：
 
 ```sh
-java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.9.jar:target/dependency/*' \
+java -Dchat.db.config=/path/to/db.properties -cp 'target/chat-1.0.10.jar:target/dependency/*' \
   chat.server.ServerMain --tls /path/to/online.p12
 ```
 
@@ -88,5 +90,5 @@ mvn -B "-Dchat.build.directory=target/server-manager" package dependency:copy-de
 编译、测试和准备运行时依赖后，用以下命令打开客户端。Windows 上 classpath 分隔符为 `;`。
 
 ```sh
-java --enable-native-access=ALL-UNNAMED -cp 'target/chat-1.0.9.jar:target/dependency/*' chat.launch.DesktopMain
+java --enable-native-access=ALL-UNNAMED -cp 'target/chat-1.0.10.jar:target/dependency/*' chat.launch.DesktopMain
 ```

@@ -1,5 +1,6 @@
 package chat.client.update;
 
+import chat.client.ui.Styles;
 import javafx.application.Platform;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonBar;
@@ -259,6 +260,7 @@ public final class DesktopUpdates {
         alert.setHeaderText(null);
         alert.initOwner(owner);
         alert.initModality(Modality.NONE);
+        Styles.animate(alert);
         return alert;
     }
 

@@ -274,18 +274,18 @@ public final class RecordWindow {
                     return;
                 }
                 event.consume();
-                openProfile(username);
+                openProfile(portrait, username);
             });
         }
         return portrait;
     }
 
-    private void openProfile(String username) {
+    private void openProfile(Node origin, String username) {
         boolean self = host.selfName().equals(username);
         if (!self && !host.friend(username)) {
             return;
         }
-        profile.show(username, host.color(username), host.avatar(username), self || host.online(username), self,
+        profile.show(origin, username, host.color(username), host.avatar(username), self || host.online(username), self,
                 () -> host.openChat(username), () -> host.removeFriend(username));
     }
 
@@ -536,6 +536,9 @@ public final class RecordWindow {
         paint(pickEach, ready);
         paint(pickMerge, ready);
         paint(pickCopy, ready);
+        if (picking && !pickBar.isVisible()) {
+            Motion.enter(pickBar, 0, 6);
+        }
         pickBar.setVisible(picking);
         pickBar.setManaged(picking);
     }

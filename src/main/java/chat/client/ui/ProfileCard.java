@@ -1,6 +1,7 @@
 package chat.client.ui;
 
 import javafx.geometry.Insets;
+import javafx.geometry.Point2D;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
@@ -54,7 +55,7 @@ public final class ProfileCard {
         shell.getChildren().add(layer);
     }
 
-    public void show(String name, String color, Avatar avatar, boolean online, boolean self,
+    public void show(Node origin, String name, String color, Avatar avatar, boolean online, boolean self,
                      Runnable onMessage, Runnable onDelete) {
         username = name == null ? "" : name;
         card.getChildren().clear();
@@ -100,6 +101,10 @@ public final class ProfileCard {
         layer.setVisible(true);
         layer.setManaged(true);
         layer.toFront();
+        var bounds = origin.localToScene(origin.getBoundsInLocal());
+        Point2D direction = new Point2D(bounds.getCenterX() - origin.getScene().getWidth() / 2,
+                bounds.getCenterY() - origin.getScene().getHeight() / 2).normalize();
+        Motion.pop(card, 10 * direction.getX(), 10 * direction.getY());
     }
 
     public void refreshOnline(String name, boolean online) {
