@@ -135,6 +135,7 @@ public class BuildInstaller {
                     // Liberica's default WiX template can declare an x64 MSI even on an x86 JDK.
                     Path template = Path.of(URI.create("jrt:/jdk.jpackage/jdk/jpackage/internal/resources/main.wxs"));
                     String wix = Files.readString(template).replace("Platform=\"x64\"", "Platform=\"x86\"");
+                    wix = configureWindowsX86Installer(wix);
                     Files.createDirectory(wixResources);
                     Files.writeString(wixResources.resolve("main.wxs"), wix);
                     command.addAll(List.of("--resource-dir", wixResources.toString()));
@@ -161,6 +162,44 @@ public class BuildInstaller {
             Files.deleteIfExists(staging);
         }
         System.out.println("产物目录 " + output);
+    }
+
+    private static String configureWindowsX86Installer(String wix) throws IOException {
+        String earlyRemoval = "<RemoveExistingProducts Before=\"CostInitialize\"/>";
+        String jpackageSearch = "<Custom Action=\"JpFindRelatedProducts\" After=\"FindRelatedProducts\"/>";
+        if (!wix.contains("</Product>") || !wix.contains("<InstallUISequence>")
+                || !wix.contains("<InstallExecuteSequence>") || !wix.contains(earlyRemoval)
+                || !wix.contains(jpackageSearch)) {
+            throw new IOException("无法配置 Windows x86 安装程序的 WiX 模板");
+        }
+        // KB2999226 supplies 10.0.10240.16390. MSI also compares languages at an exact version match,
+        // so use the preceding revision to accept the update regardless of the files' language.
+        String prerequisite = """
+                <Property Id="CHAT_UCRT" Secure="yes">
+                  <DirectorySearch Id="ChatSystemUcrt" Path="[SystemFolder]" Depth="0">
+                    <FileSearch Name="ucrtbase.dll" MinVersion="10.0.10240.16389"/>
+                  </DirectorySearch>
+                </Property>
+                <Property Id="CHAT_UCRT_API" Secure="yes">
+                  <DirectorySearch Id="ChatSystemUcrtApi" Path="[SystemFolder]" Depth="0">
+                    <FileSearch Name="api-ms-win-crt-runtime-l1-1-0.dll" MinVersion="10.0.10240.16389"/>
+                  </DirectorySearch>
+                </Property>
+                <Condition Message="Chat requires the Universal C Runtime on Windows 7. Download the 32-bit KB2999226 update from https://www.microsoft.com/download/details.aspx?id=49077, install it, restart Windows, and run this installer again.">
+                  Installed OR NOT (VersionNT = 601 AND MsiNTProductType = 1) OR (CHAT_UCRT AND CHAT_UCRT_API)
+                </Condition>
+                """;
+        // On Windows 7 the JDK helper clears the old product found by MSI's standard action.
+        // Keep that match and remove the old product inside the installation transaction.
+        return wix.replace("</Product>", prerequisite + "</Product>")
+                .replace(jpackageSearch, """
+                        <Custom Action="JpFindRelatedProducts" After="FindRelatedProducts">
+                          NOT (VersionNT = 601 AND MsiNTProductType = 1)
+                        </Custom>""")
+                .replace(earlyRemoval, "<RemoveExistingProducts After=\"InstallInitialize\"/>")
+                .replace("<InstallUISequence>", "<InstallUISequence>\n      <AppSearch Before=\"LaunchConditions\"/>")
+                .replace("<InstallExecuteSequence>",
+                        "<InstallExecuteSequence>\n      <AppSearch Before=\"LaunchConditions\"/>");
     }
 
     private static void addTrust(Path application, Path trustFile, boolean windows) throws Exception {
